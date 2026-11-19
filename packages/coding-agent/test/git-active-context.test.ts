@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -40,7 +40,33 @@ describe("resolveActiveRepoContext", () => {
 	});
 
 	afterEach(() => {
+		vi.restoreAllMocks();
 		fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+	});
+
+	it("does not adopt a child repository from the home directory", async () => {
+		const home = path.join(tempRoot, "home");
+		createGitDirectory(path.join(home, "repo"));
+		vi.spyOn(os, "homedir").mockReturnValue(home);
+
+		await expectResolvers(home, null);
+	});
+
+	it("does not adopt a child repository from the system temporary directory", async () => {
+		const temp = path.join(tempRoot, "system-temp");
+		createGitDirectory(path.join(temp, "repo"));
+		vi.spyOn(os, "tmpdir").mockReturnValue(temp);
+
+		await expectResolvers(temp, null);
+	});
+
+	it("does not adopt a child repository from the home temporary directory", async () => {
+		const home = path.join(tempRoot, "home");
+		const temp = path.join(home, "tmp");
+		createGitDirectory(path.join(temp, "repo"));
+		vi.spyOn(os, "homedir").mockReturnValue(home);
+
+		await expectResolvers(temp, null);
 	});
 
 	it("returns null when cwd is already inside a repository", async () => {

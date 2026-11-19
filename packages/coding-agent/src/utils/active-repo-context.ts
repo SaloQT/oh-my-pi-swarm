@@ -1,8 +1,10 @@
 import * as fs from "node:fs";
 import * as fsPromises from "node:fs/promises";
+import * as os from "node:os";
 import * as path from "node:path";
 
 import * as vcs from "@oh-my-pi/pi-natives/vcs";
+import { normalizePathForComparison } from "@oh-my-pi/pi-utils";
 
 import type { ActiveRepoContext } from "@oh-my-pi/pi-tui/status-line/host";
 
@@ -10,6 +12,15 @@ function compareEntryNames(left: fs.Dirent, right: fs.Dirent): number {
 	if (left.name < right.name) return -1;
 	if (left.name > right.name) return 1;
 	return 0;
+}
+
+/** Generic launch locations are not project containers and may have very many children. */
+function skipAutomaticChildLookup(cwd: string): boolean {
+	const home = os.homedir();
+	const roots = [home, os.tmpdir(), ...(home ? [path.join(home, "tmp")] : [])];
+	if (process.platform !== "win32") roots.push("/tmp", "/var/tmp");
+	const target = normalizePathForComparison(cwd);
+	return roots.some(root => root && normalizePathForComparison(root) === target);
 }
 
 function buildContext(cwd: string, repoRoot: string): ActiveRepoContext {
@@ -151,12 +162,14 @@ export async function listDirectChildRepos(cwd: string): Promise<string[]> {
 
 export async function resolveActiveRepoContext(cwd: string): Promise<ActiveRepoContext | null> {
 	const resolvedCwd = path.resolve(cwd);
+	if (skipAutomaticChildLookup(resolvedCwd)) return null;
 	if (insideRepository(resolvedCwd)) return null;
 	return findSingleDirectChildRepo(resolvedCwd);
 }
 
 export function resolveActiveRepoContextSync(cwd: string): ActiveRepoContext | null {
 	const resolvedCwd = path.resolve(cwd);
+	if (skipAutomaticChildLookup(resolvedCwd)) return null;
 	if (insideRepository(resolvedCwd)) return null;
 	return findSingleDirectChildRepoSync(resolvedCwd);
 }

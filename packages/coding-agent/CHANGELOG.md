@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Avoided slow repository discovery when starting from home or temporary directories.
 - Bash returns normal command output when a call carries an incidental name. Set `service` to start a supervised service.
 - Restored the Windows PowerShell tool, classic thinking labels, compact blank rows in tool output, and cleanup of stale same-version native builds.
 
