@@ -21,6 +21,7 @@
 //! [`TempPurpose::HereDoc`], e.g. for a consumer that must seek).
 
 use std::{
+	borrow::Cow,
 	cell::RefCell,
 	fs::{self, OpenOptions},
 	io::{self, IsTerminal, Read, Seek, Write},
@@ -504,15 +505,14 @@ impl File for StdFile {
 /// than a lookup relative to the process's working directory. On Windows,
 /// `/dev/null` is the null device `NUL` (else `\dev\null` on the current
 /// drive, which does not exist).
-pub fn host_path(p: &[u8]) -> io::Result<&Path> {
+pub fn host_path(p: &[u8]) -> io::Result<Cow<'_, Path>> {
 	if crate::bash::fs::url_root_len(p).is_some() {
 		return Err(io::Error::from(io::ErrorKind::NotFound));
 	}
-	if cfg!(windows) && p == b"/dev/null" {
-		return Ok(Path::new("NUL"));
-	}
-	p.to_path()
-		.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+	let path = p
+		.to_path()
+		.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+	Ok(pi_builtins::normalize_shell_path(path))
 }
 
 /// Host path → engine bytes.
@@ -612,7 +612,7 @@ fn open(path: &BStr, flags: OpenFlags, mode: u32, umask: Option<u32>) -> io::Res
 		return server;
 	}
 	let path = host_path(path)?;
-	Ok(Box::new(StdFile::opened(create_with_mode(path, flags, mode, umask, false)?, flags)))
+	Ok(Box::new(StdFile::opened(create_with_mode(&path, flags, mode, umask, false)?, flags)))
 }
 
 /// [`open`] for writing only, without waiting for a FIFO's reader: such a
@@ -627,7 +627,7 @@ fn open_for_writing(
 	umask: Option<u32>,
 ) -> io::Result<Box<dyn File>> {
 	use std::os::fd::AsRawFd;
-	let file = create_with_mode(host_path(path)?, flags, mode, umask, true)?;
+	let file = create_with_mode(&host_path(path)?, flags, mode, umask, true)?;
 	let mut status = if flags.contains(OpenFlags::APPEND) {
 		libc::O_APPEND
 	} else {
@@ -901,6 +901,7 @@ fn access(path: &BStr, mode: Access) -> io::Result<()> {
 			};
 		}
 		let p = host_path(path)?;
+		let p = p.as_ref();
 		let meta = fs::metadata(p)?;
 		if mode.contains(Access::WRITE) && meta.permissions().readonly() {
 			return Err(io::ErrorKind::PermissionDenied.into());
@@ -1255,7 +1256,7 @@ impl Fs for StdFs {
 	}
 
 	fn mkdir(&mut self, path: &BStr, mode: u32) -> FsPoll<()> {
-		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::mkdir(p, mode, self.umask)))
+		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::mkdir(&p, mode, self.umask)))
 	}
 
 	fn rmdir(&mut self, path: &BStr) -> FsPoll<()> {
@@ -1263,7 +1264,7 @@ impl Fs for StdFs {
 	}
 
 	fn chmod(&mut self, path: &BStr, mode: u32) -> FsPoll<()> {
-		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::chmod(p, mode)))
+		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::chmod(&p, mode)))
 	}
 
 	fn chown(
@@ -1273,7 +1274,7 @@ impl Fs for StdFs {
 		gid: Option<u32>,
 		follow: bool,
 	) -> FsPoll<()> {
-		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::chown(p, uid, gid, follow)))
+		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::chown(&p, uid, gid, follow)))
 	}
 
 	fn sync(&mut self) -> FsPoll<()> {
@@ -1282,19 +1283,19 @@ impl Fs for StdFs {
 	}
 
 	fn getxattr(&mut self, path: &BStr, name: &BStr, follow: bool) -> FsPoll<BString> {
-		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::getxattr(p, name, follow)))
+		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::getxattr(&p, name, follow)))
 	}
 
 	fn setxattr(&mut self, path: &BStr, name: &BStr, value: &[u8], follow: bool) -> FsPoll<()> {
-		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::setxattr(p, name, value, follow)))
+		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::setxattr(&p, name, value, follow)))
 	}
 
 	fn removexattr(&mut self, path: &BStr, name: &BStr, follow: bool) -> FsPoll<()> {
-		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::removexattr(p, name, follow)))
+		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::removexattr(&p, name, follow)))
 	}
 
 	fn listxattr(&mut self, path: &BStr, follow: bool) -> FsPoll<Vec<BString>> {
-		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::listxattr(p, follow)))
+		FsPoll::Ready(host_path(path).and_then(|p| super::fs_ops::listxattr(&p, follow)))
 	}
 
 	fn user_db(
@@ -1391,6 +1392,35 @@ mod tests {
 		let missing = ready(fs.stat(b"/definitely/not/here".as_bstr(), true)).unwrap_err();
 		assert_eq!(missing.kind(), io::ErrorKind::NotFound);
 		assert!(ready(fs.chdir_check(dir_bytes.as_bstr())).is_ok());
+	}
+
+	/// A redirection (`> /c/x`, `> /tmp/x`) opens the file a builtin given the
+	/// same path reads.
+	#[cfg(windows)]
+	#[test]
+	fn posix_aliases_reach_the_native_paths_builtins_use() {
+		let temp = std::env::temp_dir();
+		assert_eq!(host_path(b"/c/Windows/win.ini").unwrap(), Path::new(r"C:\Windows\win.ini"));
+		assert_eq!(host_path(b"/mnt/d").unwrap(), Path::new(r"D:\"));
+		assert_eq!(host_path(b"/tmp/a/b").unwrap(), temp.join("a").join("b"));
+		assert_eq!(host_path(b"C:/x").unwrap(), Path::new("C:/x"));
+		let name = format!("pi-shell-alias-{}.txt", std::process::id());
+		let mut fs = StdFs::default();
+		let alias = format!("/tmp/{name}");
+		drop(
+			ready(
+				fs.open(
+					alias.as_bytes().as_bstr(),
+					OpenFlags::WRITE
+						.with(OpenFlags::CREATE)
+						.with(OpenFlags::TRUNC),
+					0o644,
+				),
+			)
+			.unwrap(),
+		);
+		assert!(temp.join(&name).is_file());
+		std::fs::remove_file(temp.join(&name)).unwrap();
 	}
 
 	#[cfg(unix)]

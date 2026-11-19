@@ -493,21 +493,26 @@ export function extractEmbeddedAddons({ files, targetDir }) {
 		if (content.length !== file.size) {
 			throw new Error(`Embedded addon size mismatch for ${file.filename}: expected ${file.size}, got ${content.length}`);
 		}
-		writeEmbeddedAddonFile(targetPath, content);
-		writtenPaths.push(targetPath);
+		try {
+			writeEmbeddedAddonFile(targetPath, content);
+			writtenPaths.push(targetPath);
+		} catch (error) {
+			// Another process may have published this build's addon and loaded it
+			// before this rename. Windows refuses to replace a loaded addon.
+			if (!isEmbeddedAddonFileCurrent(targetPath, file)) throw error;
+		}
 	}
 	return writtenPaths;
 }
 
-function maybeExtractEmbeddedAddon(ctx, errors, file = selectEmbeddedAddonFile(ctx.selectedVariant)) {
-	if (!ctx.isCompiledBinary || !embeddedAddon) return null;
-	if (embeddedAddon.platformTag !== ctx.platformTag || embeddedAddon.version !== ctx.packageVersion) return null;
+function maybeExtractEmbeddedAddon(ctx, errors, targetDir, file) {
 	if (!file) return null;
-	const targetPath = path.join(ctx.versionedDir, file.filename);
+	const targetPath = path.join(targetDir, file.filename);
 
 	startupMarker("native:extractEmbeddedAddon:start");
 	try {
 		prepareNativeVersionDir(ctx.versionedDir);
+		fs.mkdirSync(targetDir, { recursive: true });
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
 		errors.push(`embedded addon dir: ${message}`);
@@ -515,7 +520,7 @@ function maybeExtractEmbeddedAddon(ctx, errors, file = selectEmbeddedAddonFile(c
 	}
 
 	try {
-		extractEmbeddedAddons({ files: [file], targetDir: ctx.versionedDir });
+		extractEmbeddedAddons({ files: [file], targetDir });
 		return targetPath;
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
@@ -1002,20 +1007,25 @@ export function loadNative() {
 	const require_ = createRequire(import.meta.url);
 
 	const errors = [];
-	const embeddedCandidate = maybeExtractEmbeddedAddon(ctx, errors);
-	const stagedCandidate = embeddedCandidate ? null : maybeStageNodeModulesAddon(ctx, errors);
-	const prepended = [embeddedCandidate, stagedCandidate].filter(c => typeof c === "string");
-	const runtimeCandidates = prepended.length > 0 ? [...prepended, ...ctx.candidates] : ctx.candidates;
-	const fallbackEmbeddedFile =
-		ctx.selectedVariant === "modern" && embeddedAddon
-			? embeddedAddon.files.find(file => file.variant === "baseline")
-			: null;
-	const fallbackEmbeddedPath = fallbackEmbeddedFile && path.join(ctx.versionedDir, fallbackEmbeddedFile.filename);
-
-	for (const candidate of runtimeCandidates) {
-		if (fallbackEmbeddedFile && candidate === fallbackEmbeddedPath) {
-			maybeExtractEmbeddedAddon(ctx, errors, fallbackEmbeddedFile);
+	const embedded = ctx.isCompiledBinary && embeddedAddon?.platformTag === ctx.platformTag &&
+		embeddedAddon.version === ctx.packageVersion ? embeddedAddon : null;
+	function* candidates() {
+		if (embedded) {
+			const embeddedDir = path.join(ctx.versionedDir, `embedded-${embedded.hash}`);
+			const primary = selectEmbeddedAddonFile(ctx.selectedVariant);
+			const fallback = embedded.files.find(file => file.variant === "baseline");
+			for (const file of new Set([primary, fallback])) {
+				const candidate = maybeExtractEmbeddedAddon(ctx, errors, embeddedDir, file);
+				if (candidate) yield candidate;
+			}
+			return;
 		}
+		const staged = maybeStageNodeModulesAddon(ctx, errors);
+		if (staged) yield staged;
+		yield* ctx.candidates;
+	}
+
+	for (const candidate of candidates()) {
 		try {
 			startupMarker(`native:require:${path.basename(candidate)}`);
 			const bindings = require_(candidate);

@@ -808,6 +808,10 @@ export function extractLeadingCdTarget(command: string): { path: string; rest: s
 	const prefix = /^cd[ \t]+/.exec(command);
 	if (!prefix) return null;
 	let i = prefix[0].length;
+	// The embedded Windows shell preserves literal drive separators. A POSIX
+	// unescape here would turn C:\work into the different path C:work.
+	if (process.platform === "win32" && /^[a-z]:\\/i.test(command.slice(i))) return null;
+	if (command[i] === "#") return null;
 	let path = "";
 	let inSingle = false;
 	let inDouble = false;
@@ -856,10 +860,11 @@ export function extractLeadingCdTarget(command: string): { path: string; rest: s
 			continue;
 		}
 		if (CD_TARGET_TERMINATORS[ch]) break;
+		if (ch === "*" || ch === "?" || ch === "[" || ch === "{") return null;
 		path += ch;
 	}
 	// Unterminated quote or empty target: leave the command for the shell.
-	if (inSingle || inDouble || path.length === 0) return null;
+	if (inSingle || inDouble || path.length === 0 || path.startsWith("-")) return null;
 	// A path needing shell expansion can't be resolved literally through cwd.
 	if (/[$`(]/.test(path)) return null;
 	// Skip inter-token whitespace, then require a top-level `&&` or `;` (a single
@@ -876,6 +881,7 @@ export function extractLeadingCdTarget(command: string): { path: string; rest: s
 	}
 	i += separator.length;
 	while (command[i] === " " || command[i] === "\t") i++;
+	if (i === command.length || (separator === "&&" && command[i] === "#")) return null;
 	return { path, rest: command.slice(i), separator };
 }
 

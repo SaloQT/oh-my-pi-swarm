@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- The embedded shell's `sed` reports the location of an invalid or missing range address.
+
 ## [18.22.2] - 2026-11-18
 
 ### Added

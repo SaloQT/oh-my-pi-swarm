@@ -2911,7 +2911,7 @@ function b() {
 			fs.mkdirSync(path.join(testDir, "sub-dir"));
 			const executeBash = vi.spyOn(bashExecutor, "executeBash");
 
-			const hoistedResult = await bashTool.execute("cd-semicolon-hoist", { command: "cd sub-dir; pwd" });
+			const hoistedResult = await bashTool.execute("cd-semicolon-hoist", { command: "cd ./sub-dir; pwd" });
 			const [hoisted, options] = executeBash.mock.calls[0]!;
 			expect(hoisted).toBe("pwd");
 			expect(options?.cwd).toBe(path.join(testDir, "sub-dir"));
@@ -2925,6 +2925,12 @@ function b() {
 			expect(executeBash.mock.calls[1]![0]).toBe(missing);
 			expect(getTextOutput(result)).toContain("still-executed");
 			expect(result.details?.cwd).toBeUndefined();
+
+			const failed = await bashTool.execute("cd-and-missing", {
+				command: "cd ./does-not-exist && echo must-not-execute",
+			});
+			expect(getTextOutput(failed)).toContain("does-not-exist");
+			expect(getTextOutput(failed)).not.toContain("must-not-execute");
 		});
 	});
 

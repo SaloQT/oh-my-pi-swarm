@@ -6101,7 +6101,7 @@ mod tests {
 	/// Runs `find` through [`AsyncUtility::run`] directly, outside the panic
 	/// boundary of a registered builtin, so a panic fails the test instead of
 	/// becoming an exit status.
-	#[cfg(unix)]
+	#[cfg(any(unix, windows))]
 	async fn run_unguarded(host: &mut crate::host::Host, args: &[&str]) -> std::thread::Result<i32> {
 		use futures::FutureExt;
 
@@ -6115,7 +6115,7 @@ mod tests {
 	/// Failure mode: `-printf` unwrapped its writes, so a reader that went
 	/// away (`find . -printf '%p\n' | head -1`) panicked the builtin instead of
 	/// stopping it the way SIGPIPE stops GNU find.
-	#[cfg(unix)]
+	#[cfg(any(unix, windows))]
 	#[tokio::test(flavor = "multi_thread")]
 	async fn printf_into_closed_pipe_stops_without_panicking() {
 		use crate::openfile::OpenFile;

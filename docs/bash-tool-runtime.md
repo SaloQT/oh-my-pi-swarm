@@ -10,7 +10,7 @@ There are two different bash execution surfaces in coding-agent:
 
 1. **Tool-call surface** (`toolName: "bash"`): used when the model calls the bash tool.
    - Entry point: `BashTool.execute()`.
-   - Parameters include `command`, optional `timeout`, `cwd`, `pty`, and, when `async.enabled` is true, `async`. With `launch.enabled` (default `true`), `name` and `ready` select managed service execution. There is no model-facing `env` parameter.
+   - Parameters include `command`, optional `timeout`, `cwd`, `pty`, and `async` when `async.enabled` is true. With `launch.enabled` (default `true`), `service` selects managed service execution and `ready` configures readiness.
 2. **User bang-command surface** (`!cmd` from interactive input or RPC `bash` command): session-level helper path.
    - Entry point: `AgentSession.executeBash()`.
 
@@ -25,11 +25,11 @@ Set `bash.enabled: false` in settings to remove the model-facing `bash` tool fro
 `BashTool.execute()` currently handles input as follows:
 
 - trims service names and normalizes empty readiness fields,
-- extracts a leading single-line `cd <path> && ...` into `cwd` when `cwd` was not supplied, unless the path needs shell expansion,
+- moves an existing absolute or dot-relative path from a leading `cd` into `cwd` when the tool call has no explicit working directory. Bash handles CDPATH, tilde expansion, and directory lookup failures.
 - rejects `async: true` when `async.enabled` is false,
 - defaults finite-command `timeout` to 300 seconds; `0` explicitly disables the command deadline,
 - rejects `async: true` or any supplied `timeout` in named-service mode; readiness uses `ready.timeout`,
-- ignores `ready` without a nonblank `name`, adding a notice.
+- adds a notice when a call supplies a readiness condition without `service`.
 
 There are no structured `head` or `tail` parameters. Command text is never rewritten for internal URLs. The embedded shell and its in-process coreutils resolve `scheme://` paths through an injected async filesystem (`InternalUrlFilesystem`) at the moment of each operation, so URLs built from variables, redirections, globs, `cd`, and a URL `cwd` all work. File-backed schemes operate on their backing files, and `ln -s` from one to a host path stores the backing file's path; rendered resources are read-only. An external program has no view of that filesystem, so the program path, every argument (`skill://example-skill/tool.py`, `--index=skill://example-skill/data`), and the working directory it is spawned with are translated to the files they alias. Translation covers whole arguments and `--option=URL` values only; a bare scheme root (`local://`), a root followed by words (`skill:// external command`), and URLs embedded in other text stay literal, as do schemes the filesystem does not route (`https://`, `s3://`) and arguments naming a scheme that aliases no file (`omp://`, `history://`). A URL the provider rejects (an unknown skill, a path escaping its root) fails the command with the provider's error. External programs cannot start in a scheme that aliases no file, nor in a read-only one (`skill://`, `artifact://`), since the child could write anywhere under its working directory; read-only is otherwise enforced only for builtins, so an external program handed a translated read-only path can still write it. `xargs`, `find -exec`/`-execdir`, and `ifne` run their commands through the shell's own dispatch in a subshell, so `… | xargs cat` reaches the in-process `cat` and its URL arguments. The finite-command routes also load configured direnv/devenv changes. SDK callers of the executor can supply an `env` overlay; the bash tool itself uses shell assignments for per-command variables.
 
@@ -73,7 +73,7 @@ Default rule patterns (defined in code) target common misuses:
 - file finders (`find`, `fd`, ...)
 - in-place editors (`sed -i`, `perl -i`, `awk -i inplace`)
 - shell redirection writes (`echo ... > file`, heredoc redirection)
-- unmanaged background syntax and common services/watchers/debuggers (suggesting `bash` with `name`)
+- unmanaged background syntax and common services, watchers, and debuggers (suggesting `bash` with `service`)
 
 Named-service calls omit the rules whose suggested tool is `bash`, so service commands do not intercept themselves.
 
@@ -113,7 +113,7 @@ Print mode and non-UI RPC/tool contexts cannot use the local interactive overlay
 
 ## Managed service execution
 
-A nonblank `name` routes to `startService()` before finite-command timeout, async, terminal, or output-sink selection.
+A nonblank `service` value routes to `startService()` before finite-command timeout, async, terminal, or output-sink selection.
 
 - Names are 1–48 characters: an initial letter or digit, followed by letters, digits, dots, underscores, or hyphens. Names are project-broker scoped; starting an existing live name replaces that process.
 - Services execute the configured external shell with its args, prefix, and shell environment plus `PI_SESSION_ID`/`PI_SESSION_FILE`/`PI_TOOL_CALL_ID`, not the embedded shell or finite-command direnv preflight.

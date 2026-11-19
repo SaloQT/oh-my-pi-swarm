@@ -116,9 +116,12 @@ fn os_path(bytes: &[u8]) -> PathBuf {
 }
 
 /// `bytes` as a path.
+/// On Windows the POSIX aliases the builtins accept (`/c/x`, `/tmp/x`) map to
+/// their native paths ([`pi_builtins::normalize_shell_path`]).
 #[cfg(not(unix))]
 fn os_path(bytes: &[u8]) -> PathBuf {
-	PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
+	let path = PathBuf::from(String::from_utf8_lossy(bytes).into_owned());
+	pi_builtins::normalize_shell_path(&path).into_owned()
 }
 
 /// `PATH` of `env`, or the shell's default when unset.

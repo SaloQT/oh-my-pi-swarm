@@ -632,6 +632,22 @@ fn system_dir() -> io::Result<Vec<u16>> {
 	Ok(buf)
 }
 
+/// Convert shell path aliases before passing them to Win32.
+fn native_path(b: &BStr) -> io::Result<BString> {
+	let s = b.to_str().map_err(invalid)?;
+	let native = pi_builtins::normalize_shell_path(std::path::Path::new(s));
+	let mut bytes = native.as_os_str().as_encoded_bytes().to_vec();
+	if native.is_absolute() {
+		// cmd.exe treats a slash in its own command-line spelling as a switch.
+		for byte in &mut bytes {
+			if *byte == b'/' {
+				*byte = b'\\';
+			}
+		}
+	}
+	Ok(BString::from(bytes))
+}
+
 /// `%SystemRoot%\System32\cmd.exe`, NUL-terminated.
 fn system_cmd() -> io::Result<Vec<u16>> {
 	let mut buf = system_dir()?;
@@ -671,7 +687,18 @@ fn is_system_find(path: &BStr) -> bool {
 }
 
 /// Application name and mutable command line (both NUL-terminated).
+///
+/// The program path and `argv[0]` take their native spelling, as Git Bash
+/// gives a native program: `cmd.exe` started as `/c/Windows/System32/cmd.exe`
+/// reads the leading `/c` of its own name as its `/c` switch.
 fn command(path: &BStr, argv: &[BString]) -> io::Result<(Vec<u16>, Vec<u16>)> {
+	let native = native_path(path)?;
+	let path = native.as_bstr();
+	let mut argv = argv.to_vec();
+	if let Some(first) = argv.first_mut() {
+		*first = native_path(first.as_bstr())?;
+	}
+	let argv = argv.as_slice();
 	let mut line = if cmdline::is_batch(path) {
 		cmdline::batch_command_line(path, argv.get(1..).unwrap_or_default())
 	} else if argv.is_empty() {
@@ -920,7 +947,7 @@ pub(super) fn spawn(shared: &Arc<Shared>, spec: SpawnSpec<'_>) -> io::Result<Box
 	let argv = bridge_fds(argv, extra_fds, &mut pumps)?;
 	let (app, mut line) = command(path, &argv)?;
 	let env = env_block(env)?;
-	let cwd = wide(cwd)?;
+	let cwd = wide(native_path(cwd)?.as_bstr())?;
 	let job = shared
 		.state
 		.job_for(pgroup, || JobConsole::new(shared.config.sessions, lineage.detached))?;

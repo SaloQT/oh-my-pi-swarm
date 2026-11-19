@@ -84,6 +84,22 @@ describe("extractLeadingCdTarget", () => {
 		expect(extractLeadingCdTarget("ls -la")).toBeNull();
 		expect(extractLeadingCdTarget("cdx /tmp && ls")).toBeNull();
 	});
+
+	it("leaves options, expansions, comments, and incomplete and-lists to Bash", () => {
+		for (const command of ["cd - && pwd", "cd build* && pwd", "cd {a,b} && pwd", "cd #; echo ok", "cd /tmp && "]) {
+			expect(extractLeadingCdTarget(command)).toBeNull();
+		}
+		expect(extractLeadingCdTarget("cd 'build*' && pwd")?.path).toBe("build*");
+		expect(extractLeadingCdTarget("cd build\\* && pwd")?.path).toBe("build*");
+	});
+
+	it.skipIf(process.platform !== "win32")(
+		"leaves a bare drive path to the Windows shell and hoists a quoted one",
+		() => {
+			expect(extractLeadingCdTarget(String.raw`cd C:\work && pwd`)).toBeNull();
+			expect(extractLeadingCdTarget(String.raw`cd 'C:\work' && pwd`)?.path).toBe(String.raw`C:\work`);
+		},
+	);
 });
 
 describe("readShellWord", () => {

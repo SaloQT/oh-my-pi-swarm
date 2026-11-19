@@ -429,3 +429,21 @@ async fn run_cwd_moves_the_shell_and_rejects_missing_directories() {
 		.expect_err("a missing cwd fails the run");
 	assert!(err.to_string().contains("Failed to set cwd"), "{err}");
 }
+
+/// A program named by its MSYS path, or started after `cd /tmp`, gets the
+/// native program path and working directory the builtins use for those names.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn programs_start_from_msys_paths_and_tmp() {
+	let (_, out) = execute_captured("/c/Windows/System32/cmd.exe /d /c echo ok".to_owned()).await;
+	assert_eq!(out.trim(), "ok");
+	let (_, out) = execute_captured("C:/Windows/System32/cmd.exe /d /c echo ok".to_owned()).await;
+	assert_eq!(out.trim(), "ok");
+	let want = std::env::temp_dir();
+	let want = want.to_string_lossy();
+	for cd in ["cd /tmp", "cd -P /tmp"] {
+		let (_, out) =
+			execute_captured(format!("{cd} && /mnt/c/Windows/System32/cmd.exe /d /c cd")).await;
+		assert_eq!(out.trim().to_ascii_lowercase(), want.trim_end_matches('\\').to_ascii_lowercase());
+	}
+}

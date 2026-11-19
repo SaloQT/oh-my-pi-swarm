@@ -156,7 +156,7 @@ impl VfsFs {
 			Err(err) => return FsPoll::Ready(Err(err)),
 		};
 		let current = self.fs.read();
-		if current.is_native_local(host) {
+		if current.is_native_local(&host) {
 			drop(current);
 			return native();
 		}
@@ -487,18 +487,21 @@ struct DescriptorLimit {
 /// Engine path → host path, byte for byte on Unix.
 #[cfg(unix)]
 #[allow(clippy::unnecessary_wraps, reason = "only Windows rejects a path")]
-fn host_path(path: &BStr) -> io::Result<&Path> {
+fn host_path(path: &BStr) -> io::Result<std::borrow::Cow<'_, Path>> {
 	use std::os::unix::ffi::OsStrExt;
-	Ok(Path::new(std::ffi::OsStr::from_bytes(path)))
+	Ok(std::borrow::Cow::Borrowed(Path::new(std::ffi::OsStr::from_bytes(path))))
 }
 
-/// Engine path → host path (UTF-8 required).
+/// Engine path → host path (UTF-8 required). The POSIX aliases the builtins
+/// accept (`/c/x`, `/mnt/c/x`, `/tmp/x`) map to their native paths
+/// ([`pi_builtins::normalize_shell_path`]).
 #[cfg(not(unix))]
-fn host_path(path: &BStr) -> io::Result<&Path> {
+fn host_path(path: &BStr) -> io::Result<std::borrow::Cow<'_, Path>> {
 	use bstr::ByteSlice;
-	path
+	let path = path
 		.to_path()
-		.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+		.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
+	Ok(pi_builtins::normalize_shell_path(path))
 }
 
 /// Host path or name → engine bytes.

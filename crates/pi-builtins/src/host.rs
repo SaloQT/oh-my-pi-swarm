@@ -641,7 +641,7 @@ fn virtual_descriptor_path(fd: i32) -> PathBuf {
 /// lands in the system temporary directory, and `/dev/null` is the null
 /// device `NUL`. Elsewhere every path is native.
 #[allow(clippy::missing_const_for_fn, reason = "Windows implementation allocates")]
-pub(crate) fn normalize_shell_path(path: &Path) -> std::borrow::Cow<'_, Path> {
+pub fn normalize_shell_path(path: &Path) -> std::borrow::Cow<'_, Path> {
 	#[cfg(windows)]
 	{
 		match msys::native(path, &std::env::temp_dir) {
@@ -666,6 +666,9 @@ mod msys {
 		let text = path.to_str()?;
 		if text == "/dev/null" {
 			return Some(PathBuf::from("NUL"));
+		}
+		if text.starts_with("//") {
+			return None;
 		}
 		if let Some((letter, tail)) = pi_vfs::msys_drive(text.as_bytes()) {
 			// `tail` is a suffix of `text` cut after an ASCII `/`.
@@ -725,6 +728,7 @@ mod msys {
 			assert_eq!(translate("/tmp/../tmp/f"), Some(PathBuf::from("T").join("f")));
 			assert_eq!(translate("/tmp/../etc"), None);
 			assert_eq!(translate("/var/tmp"), None);
+			assert_eq!(translate("//tmp/share"), None);
 		}
 
 		#[test]

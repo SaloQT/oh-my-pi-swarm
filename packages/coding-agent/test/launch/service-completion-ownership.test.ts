@@ -270,7 +270,7 @@ describe("session-owned supervised services", () => {
 		}
 	}, 20_000);
 
-	it("starts a bash `name` service with the session identity", async () => {
+	it("starts a bash service with the session identity", async () => {
 		using tempDir = TempDir.createSync("@omp-service-env-");
 		const projectDir = path.join(tempDir.path(), "project");
 		const runtimeDir = path.join(tempDir.path(), "runtime");
@@ -292,7 +292,7 @@ describe("session-owned supervised services", () => {
 			vi.spyOn(brokerClients, "daemonClientForProject").mockResolvedValue(client);
 			const result = await new BashTool(session).execute("svc-env", {
 				command: `echo "env=$PI_SESSION_ID|$PI_SESSION_FILE|$PI_TOOL_CALL_ID"; read answer`,
-				name: "env-service",
+				service: "env-service",
 				pty: false,
 				ready: {
 					log: `env=session-svc\\|${sessionFile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\|svc-env`,

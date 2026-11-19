@@ -48,6 +48,32 @@ describe("bash leading cd filesystem root", () => {
 		workspace = "";
 	});
 
+	it.skipIf(process.platform !== "win32")(
+		"uses the Windows temp directory for explicit and hoisted Bash cwd",
+		async () => {
+			workspace = await fs.mkdtemp(path.join(os.tmpdir(), "bash-cd-windows-"));
+			const tool = new BashTool(sessionFor(workspace));
+			for (const args of [
+				{ command: "pwd", cwd: "/tmp" },
+				{ command: "cd /tmp && pwd" },
+				{ command: "cd /tmp; pwd" },
+			]) {
+				const result = await tool.execute("cd-windows-tmp", args);
+				const expected = path.resolve(os.tmpdir()).toLowerCase();
+				expect(path.resolve(result.details?.cwd ?? "").toLowerCase()).toBe(expected);
+				expect(path.resolve(linesOf(textOf(result))[0] ?? "").toLowerCase()).toBe(expected);
+			}
+			const atDriveRoot = await tool.execute("cd-windows-root", { command: "cd / && pwd" });
+			expect(path.resolve(atDriveRoot.details?.cwd ?? "").toLowerCase()).toBe(
+				path.parse(workspace).root.toLowerCase(),
+			);
+			const bareDrive = await tool.execute("cd-bare-drive", { command: `cd ${path.parse(workspace).root} && pwd` });
+			expect(path.resolve(linesOf(textOf(bareDrive))[0] ?? "").toLowerCase()).toBe(
+				path.parse(workspace).root.toLowerCase(),
+			);
+		},
+	);
+
 	it.skipIf(process.platform === "win32")(
 		"runs a leading cd / in the filesystem root from a non-root workspace",
 		async () => {
@@ -117,7 +143,7 @@ describe("bash leading cd filesystem root", () => {
 		try {
 			const result = await new BashTool(sessionFor(workspace)).execute("cd-root-service", {
 				command: "cd / && pwd",
-				name: "cdroot",
+				service: "cdroot",
 			});
 			const start = started.find(operation => operation.op === "start");
 			if (start?.op !== "start") throw new Error("service did not start");

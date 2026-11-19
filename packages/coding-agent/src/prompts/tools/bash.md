@@ -8,7 +8,7 @@ In-process builtins, ahead of PATH: {{join builtins ", "}}.
 Don't trunc output by habit, result will be summarized and saved as an artifact.
 {{#if hasLaunch}}
 Long-lived services:
-- unique name; ready requires name; no async/timeout; pty defaults true.
+- set `service` to a unique name; `ready` requires `service`; no async/timeout; pty defaults true.
 - ready needs log regex or port (both if given); host defaults 127.0.0.1, ready.timeout 30s.
 {{/if}}
 {{#if autoBackgroundEnabled}}

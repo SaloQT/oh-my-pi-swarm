@@ -1017,6 +1017,61 @@ try {
 	});
 
 	describe("shell", () => {
+		it("returns the broken-pipe status when a find output reader closes", async () => {
+			await fs.rm(path.join(testDir, "reader-closed"), { force: true });
+			let output = "";
+			const result = await executeShell(
+				{
+					command: `set -o pipefail
+{ while [[ ! -f reader-closed ]]; do sleep 0.01; done; find . -maxdepth 0 -printf '%p\\n'; } |
+{ exec 0<&-; : > reader-closed; }`,
+					cwd: testDir,
+					timeoutMs: 5000,
+				},
+				(error, chunk) => {
+					if (error) throw error;
+					output += chunk;
+				},
+			);
+			expect(result.exitCode).toBe(141);
+			expect(output).toBe("");
+		});
+
+		it.each([
+			{ script: "1,?p", column: 3 },
+			{ script: "2,", column: 3 },
+			{ script: "2,~", column: 4 },
+			{ script: "2~~3p", column: 3 },
+		])(
+			"returns a located sed compilation error for an invalid second address ($script)",
+			async ({ script, column }) => {
+				let output = "";
+				const result = await executeShell(
+					{ command: `sed -n '${script}' </dev/null`, cwd: testDir },
+					(error, chunk) => {
+						if (error) throw error;
+						output += chunk;
+					},
+				);
+				expect(result.exitCode).toBe(1);
+				expect(output).toContain(`:1:${column}: error: expected context address`);
+			},
+		);
+
+		it.skipIf(process.platform !== "win32")("expands globs in an unquoted Windows drive path", async () => {
+			const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
+			const pattern = path.win32.join(systemRoot, "win.in?");
+			let output = "";
+			const result = await executeShell({ command: `printf '%s\\n' ${pattern}`, cwd: testDir }, (error, chunk) => {
+				if (error) throw error;
+				output += chunk;
+			});
+			expect(result.exitCode).toBe(0);
+			expect(path.win32.normalize(output.trim()).toLowerCase()).toBe(
+				path.win32.join(systemRoot, "win.ini").toLowerCase(),
+			);
+		});
+
 		it("should time out background workloads without leaving delayed writers behind", async () => {
 			if (process.platform === "win32") {
 				return;

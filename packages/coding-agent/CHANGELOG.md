@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Bash returns normal command output when a call carries an incidental name. Set `service` to start a supervised service.
+
 ## [18.22.2] - 2026-11-18
 
 ### Added

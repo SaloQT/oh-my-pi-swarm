@@ -1,4 +1,5 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, vi } from "bun:test";
+import * as syncFs from "node:fs";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -86,6 +87,34 @@ describe("native addon embedding", () => {
 		}
 	});
 
+	it("uses the matching addon when a concurrent process publishes it before rename", async () => {
+		const root = await fs.mkdtemp(path.join(os.tmpdir(), "pi-natives-concurrent-"));
+		const filename = "pi_natives.test.node";
+		const target = path.join(root, filename);
+		const zstdPath = path.join(root, "embedded.zst");
+		const addon = Buffer.from("addon bytes");
+		try {
+			await Bun.write(zstdPath, Bun.zstdCompressSync(addon));
+			const rename = vi.spyOn(syncFs, "renameSync").mockImplementationOnce((source, destination) => {
+				syncFs.copyFileSync(source, destination);
+				throw Object.assign(new Error("The destination is in use"), { code: "EPERM" });
+			});
+			try {
+				expect(
+					extractEmbeddedAddons({
+						files: [{ filename, variant: "default", size: addon.length, zstdPath }],
+						targetDir: root,
+					}),
+				).toEqual([]);
+				expect(await fs.readFile(target)).toEqual(addon);
+			} finally {
+				rename.mockRestore();
+			}
+		} finally {
+			await fs.rm(root, { recursive: true, force: true });
+		}
+	});
+
 	it.skipIf(process.arch !== "x64")("extracts only the selected addon until the loader tries a fallback", async () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), "pi-natives-first-run-"));
 		const nativeDir = path.join(root, "native");
@@ -131,7 +160,10 @@ describe("native addon embedding", () => {
 					stderr: "ignore",
 				});
 				expect(await child.exited).toBe(0);
-				const extracted = (await fs.readdir(path.join(cache, packageJson.version)))
+				const versionDir = path.join(cache, packageJson.version);
+				const [buildDir] = await fs.readdir(versionDir);
+				expect(buildDir).toMatch(/^embedded-[a-f0-9]{16}$/u);
+				const extracted = (await fs.readdir(path.join(versionDir, buildDir)))
 					.filter(filename => filename.endsWith(".node"))
 					.sort();
 				expect(extracted).toEqual(

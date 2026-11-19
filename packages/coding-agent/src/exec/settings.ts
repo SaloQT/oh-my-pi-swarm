@@ -92,14 +92,14 @@ export const DEFAULT_BASH_INTERCEPTOR_RULES: BashInterceptorRule[] = [
 	{
 		pattern: "^\\s*nohup\\s+|(?<!&)\\&\\s*$",
 		tool: "bash",
-		message:
-			"Use `bash` with `name` instead of nohup or background shell syntax so the service stays observable and managed.",
+		message: "Set the `bash` tool's `service` argument so the long-running process stays observable and managed.",
 	},
 	{
 		pattern:
 			"^\\s*(?:(?:bun|npm|pnpm|yarn)\\s+(?:run\\s+)?(?:dev|start)(?:\\s|$)|(?:vite|next\\s+dev|nuxt\\s+dev|nodemon|lldb|gdb|tail\\s+-f)(?:\\s|$)|docker\\s+compose\\s+up(?!.*(?:\\s-d(?:\\s|$)|--detach))(?:\\s|$))",
 		tool: "bash",
-		message: "Use `bash` with `name` for services, watchers, and debuggers; inspect with `read proc://<name>`.",
+		message:
+			"Set the `bash` tool's `service` argument for services, watchers, and debuggers; inspect with `read proc://<name>`.",
 	},
 	{
 		pattern:

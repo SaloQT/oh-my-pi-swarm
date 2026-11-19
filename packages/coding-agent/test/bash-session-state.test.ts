@@ -50,6 +50,19 @@ async function run(tool: BashTool, command: string) {
 	return { text, async: result.details?.async };
 }
 
+it("uses the session's CDPATH and HOME for a leading cd", async () => {
+	const tool = bashTool({ "bash.autoBackground.enabled": false });
+	const base = path.join(cwd, "search");
+	const target = path.join(base, "target");
+	const home = path.join(cwd, "home");
+	await fs.mkdir(target, { recursive: true });
+	await fs.mkdir(home);
+	const shellLiteral = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+	await run(tool, `export CDPATH=${shellLiteral(base)} HOME=${shellLiteral(home)}`);
+	expect((await run(tool, "cd target && pwd")).text).toContain(target);
+	expect((await run(tool, "cd ~ && pwd")).text).toContain(home);
+});
+
 it.each([
 	{ managed: false, settings: { "bash.autoBackground.enabled": false } },
 	{ managed: true, settings: { "bash.autoBackground.enabled": true } },

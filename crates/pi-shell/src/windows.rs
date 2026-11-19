@@ -2,6 +2,7 @@
 //! spellings.
 
 use std::{
+	borrow::Cow,
 	collections::{HashMap, HashSet},
 	env,
 	os::windows::ffi::{OsStrExt, OsStringExt},
@@ -314,6 +315,150 @@ fn is_windows_style_path(value: &str) -> bool {
 	value.starts_with("\\\\")
 }
 
+/// One word the POSIX parser would split on, plus the `NAME=` / `--opt=` prefix
+/// in front of it when the word is an assignment.
+fn split_assignment(word: &str) -> (&str, &str) {
+	let Some(eq) = word.find('=') else {
+		return ("", word);
+	};
+	let (name, value) = (&word[..eq], &word[eq + 1..]);
+	let bare = name
+		.strip_prefix('-')
+		.unwrap_or(name)
+		.trim_start_matches('-');
+	let valid = !bare.is_empty()
+		&& bare
+			.chars()
+			.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+		&& !bare.starts_with(|c: char| c.is_ascii_digit());
+	if !valid {
+		return ("", word);
+	}
+	// The prefix keeps its `=`.
+	let prefix = &word[..eq + 1];
+	(prefix, value)
+}
+
+fn is_word_separator(c: char) -> bool {
+	matches!(c, ' ' | '\t' | '\r' | '\n' | ';' | '|' | '&' | '(' | ')' | '<' | '>')
+}
+
+fn is_drive_path(value: &str) -> bool {
+	let bytes = value.as_bytes();
+	bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\'
+}
+
+/// Single-quote a drive path, or return `None` when the word must be left
+/// alone.
+///
+/// Doubled backslashes preserve explicit shell escaping. Patterns use forward
+/// slashes so Bash can expand wildcards.
+fn quoted_drive_path(prefix: &str, value: &str) -> Option<String> {
+	if !is_drive_path(value) || value.contains('\'') || value.contains('"') {
+		return None;
+	}
+	if value.contains("\\\\") {
+		return None;
+	}
+	if value.contains(['*', '?', '[']) && !value.contains(is_word_separator) {
+		let pattern = value
+			.replace('\\', "/")
+			.replace('$', "\\$")
+			.replace('`', "\\`");
+		return Some(format!("{prefix}{pattern}"));
+	}
+	Some(format!("{prefix}'{value}'"))
+}
+
+/// Windows command-line normalization, applied before the POSIX parser runs.
+///
+/// In a POSIX shell an unquoted backslash is an escape, so `C:\Users\x` reaches
+/// the program as `C:Usersx`, and `CARGO_TARGET_DIR=C:\gh\work` becomes
+/// `C:ghwork`. On Windows that spelling is a path, not an escape, so every
+/// simple unquoted drive path is single-quoted. Wildcard patterns keep their
+/// glob characters active and use forward slashes. Left untouched: quoted text,
+/// heredoc bodies (any command containing `<<`), deliberate escapes, and words
+/// carrying a quote.
+pub fn normalize_command(command: &str) -> Cow<'_, str> {
+	if !command.contains('\\') || command.contains("<<") {
+		return Cow::Borrowed(command);
+	}
+	let chars: Vec<char> = command.chars().collect();
+	let mut out = String::with_capacity(command.len() + 16);
+	let mut changed = false;
+	let mut i = 0usize;
+	while i < chars.len() {
+		let c = chars[i];
+		match c {
+			'\'' | '"' => {
+				out.push(c);
+				i += 1;
+				while i < chars.len() {
+					let ch = chars[i];
+					out.push(ch);
+					i += 1;
+					if c == '"' && ch == '\\' && i < chars.len() {
+						out.push(chars[i]);
+						i += 1;
+						continue;
+					}
+					if ch == c {
+						break;
+					}
+				}
+			},
+			'\\' => {
+				out.push(c);
+				i += 1;
+				if i < chars.len() {
+					out.push(chars[i]);
+					i += 1;
+				}
+			},
+			c if is_word_separator(c) => {
+				out.push(c);
+				i += 1;
+			},
+			_ => {
+				let start = i;
+				while i < chars.len() {
+					let ch = chars[i];
+					if is_word_separator(ch) || ch == '\'' || ch == '"' {
+						break;
+					}
+					// A trailing separator backslash (`cd C:\`) belongs to the word:
+					// the next character is shell syntax, not an
+					// escaped character.
+					let drive_tail = ch == '\\'
+						&& i >= start + 2
+						&& (i == start + 2 || chars[i - 3] == '=')
+						&& chars[i - 2].is_ascii_alphabetic()
+						&& chars[i - 1] == ':';
+					i += if ch == '\\' && i + 1 < chars.len() && !drive_tail {
+						2
+					} else {
+						1
+					};
+				}
+				let word: String = chars[start..i].iter().collect();
+				let (prefix, value) = split_assignment(&word);
+				match quoted_drive_path(prefix, value) {
+					Some(fixed) => {
+						out.push_str(&fixed);
+						changed = true;
+					},
+					None => out.push_str(&word),
+				}
+			},
+		}
+	}
+	if changed {
+		Cow::Owned(out)
+	} else {
+		Cow::Borrowed(command)
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use std::{cell::Cell, fs};
@@ -460,5 +605,46 @@ mod tests {
 		assert!(!is_drive_letter(""));
 		assert!(!is_drive_letter("cc"));
 		assert!(!is_drive_letter("1"));
+	}
+
+	#[test]
+	fn unquoted_drive_paths_are_single_quoted() {
+		assert_eq!(normalize_command(r"ls C:\Windows\win.ini"), r"ls 'C:\Windows\win.ini'");
+		assert_eq!(
+			normalize_command(r"CARGO_TARGET_DIR=C:\gh\kuna\work cargo build"),
+			r"CARGO_TARGET_DIR='C:\gh\kuna\work' cargo build",
+		);
+		assert_eq!(normalize_command(r"tool --out=C:\tmp\x.exe"), r"tool --out='C:\tmp\x.exe'");
+		assert_eq!(
+			normalize_command(r"C:\Windows\System32\whoami.exe"),
+			r"'C:\Windows\System32\whoami.exe'"
+		);
+	}
+
+	#[test]
+	fn drive_root_is_quoted() {
+		assert_eq!(normalize_command(r"cd C:\ && dir"), r"cd 'C:\' && dir");
+		assert_eq!(normalize_command(r"ROOT=C:\ && dir"), r"ROOT='C:\' && dir");
+		assert_eq!(normalize_command(r"cd C:\work\"), r"cd 'C:\work\'");
+	}
+
+	#[test]
+	fn globs_keep_working_with_forward_slashes() {
+		assert_eq!(normalize_command(r"ls C:\Users\*"), "ls C:/Users/*");
+		assert_eq!(normalize_command(r"ls C:\$Recycle.Bin\*"), r"ls C:/\$Recycle.Bin/*");
+	}
+
+	#[test]
+	fn quoted_text_is_never_rewritten() {
+		for command in [r"echo 'C:\Windows'", "echo \"C:\\\\Windows\"", r"grep 'a\b' file"] {
+			assert!(matches!(normalize_command(command), Cow::Borrowed(_)), "{command}");
+		}
+	}
+
+	#[test]
+	fn deliberate_escapes_and_heredocs_are_left_alone() {
+		for command in [r"echo a\ b", r"copy \\server\share x", "cat <<EOF\nC:\\x\nEOF"] {
+			assert!(matches!(normalize_command(command), Cow::Borrowed(_)), "{command}");
+		}
 	}
 }

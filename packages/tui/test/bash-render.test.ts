@@ -171,7 +171,7 @@ describe("bashToolRenderer", () => {
 			},
 			{ expanded: false, isPartial: false },
 			uiTheme,
-			{ command: "bun run dev", name: "web", ready: { log: "READY" } },
+			{ command: "bun run dev", service: "web", ready: { log: "READY" } },
 		);
 		const rendered = sanitizeText(component.render(120).join("\n"));
 		expect(rendered).toContain("Service: web");

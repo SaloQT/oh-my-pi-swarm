@@ -246,6 +246,7 @@ mod xargs;
 mod yes;
 
 pub use duration::parse_duration;
+pub use host::normalize_shell_path;
 pub use host::{panic_scope_active, rayon_global_pool_available, set_rayon_global_pool_available};
 /// The process table the process builtins read, and the liveness state of an
 /// entry in it. Public so an embedding shell can inspect processes through the

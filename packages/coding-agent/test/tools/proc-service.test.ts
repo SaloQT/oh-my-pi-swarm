@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "bun:test";
 import { adaptSchemaForStrict, isJsonSchemaValueValid, toolWireSchema } from "@oh-my-pi/pi-ai/utils/schema";
+import { validateToolArguments } from "@oh-my-pi/pi-ai/utils/validation";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { procmgr, setProcessName, TempDir } from "@oh-my-pi/pi-utils";
@@ -21,7 +22,7 @@ import {
 	type DaemonOperation,
 	type DaemonRpcResult,
 } from "../../src/launch/protocol";
-import { BashTool } from "../../src/tools/bash";
+import { BashTool, type BashToolInput } from "../../src/tools/bash";
 import { WriteTool } from "../../src/tools/write";
 import { sharedBrowserDaemonName } from "../../src/tools/browser/shared-daemon";
 import type { ToolSession } from "../../src/tools";
@@ -726,7 +727,7 @@ describe("bash services via proc://", () => {
 		try {
 			const started = await bash.execute("service", {
 				command: "printf 'READY\\n'; while IFS= read -r line; do printf 'ACK:[%s]\\n' \"$line\"; done",
-				name: "echo-service",
+				service: "echo-service",
 				ready: { log: "READY", timeout: 5 },
 				pty: false,
 			});
@@ -816,7 +817,7 @@ describe("bash services via proc://", () => {
 			expect(sessionSpec.persist).toBeFalse();
 			const restarted = await bash.execute("restart", {
 				command: "printf 'REPLACED\\n'; read line",
-				name: "echo-service",
+				service: "echo-service",
 				ready: { log: "REPLACED", host: "", timeout: 5 },
 				pty: false,
 				async: false,
@@ -826,7 +827,7 @@ describe("bash services via proc://", () => {
 			expect(stopped.details?.proc).toMatchObject({ action: "stop", daemon: { name: "echo-service" } });
 			const background = await bash.execute("detach-candidate", {
 				command: "printf 'RUNNING\\n'; sleep 30",
-				name: "detach-candidate",
+				service: "detach-candidate",
 				ready: { log: "RUNNING", timeout: 5 },
 				pty: false,
 			});
@@ -847,10 +848,12 @@ describe("bash services via proc://", () => {
 			await proc.write(parseInternalUrl("proc://detach-candidate/kill"), "", { session });
 			const ignored = await bash.execute("invalid", {
 				command: "sleep 30",
-				name: "svc-bad",
+				service: "svc-bad",
+				ready: { log: "", port: 0, host: "", timeout: 30 },
 				timeout: 1,
 				async: true,
 			});
+			expect(ignored.details?.service).toMatchObject({ name: "svc-bad", ready: true });
 			const ignoredText = ignored.content[0]?.type === "text" ? ignored.content[0].text : "";
 			expect(ignoredText.includes("Ignored timeout") && ignoredText.includes("Ignored async")).toBe(true);
 		} finally {
@@ -884,7 +887,7 @@ describe("bash services via proc://", () => {
 				"service",
 				{
 					command: "sleep 30",
-					name: "slow-service",
+					service: "slow-service",
 					ready: { log: "never-printed", timeout: 300 },
 					pty: false,
 				},
@@ -909,7 +912,7 @@ describe("bash services via proc://", () => {
 		}
 	}, 20_000);
 
-	it("starts a service at log readiness when the tool call materialized an unset port as zero", async () => {
+	it("ignores a zero placeholder port and preserves whitespace in the readiness pattern", async () => {
 		using temp = TempDir.createSync("@omp-proc-service-port0-");
 		const cwd = path.join(temp.path(), "project");
 		const runtimeDir = path.join(temp.path(), "runtime");
@@ -920,12 +923,13 @@ describe("bash services via proc://", () => {
 		const broker = startBroker(cwd, runtimeDir);
 		try {
 			const result = await new BashTool(toolSession(cwd)).execute("service", {
-				command: "printf 'READY\\n'; sleep 30",
-				name: "port0-service",
-				ready: { log: "READY", port: 0, host: "", timeout: 5 },
+				command: "printf 'READY\\n'; sleep 0.3; printf ' READY \\n'; sleep 30",
+				service: "port0-service",
+				ready: { log: " READY ", port: 0, host: "", timeout: 5 },
 				pty: false,
 			});
 			expect(result.details?.service).toMatchObject({ name: "port0-service", ready: true, timedOut: false });
+			expect(result.content[0]?.type === "text" ? result.content[0].text : "").toContain(" READY ");
 		} finally {
 			await client.request({ op: "stop", name: "port0-service", timeoutMs: 1_000 }).catch(() => undefined);
 			await client.request({ op: "shutdown" }).catch(() => undefined);
@@ -958,7 +962,7 @@ describe("bash services via proc://", () => {
 				await rejectionMessage(
 					bash.execute(
 						"launch-failure",
-						{ command: "sleep 600", name: "launch-failure", ready: { log: "never-printed", timeout: 300 } },
+						{ command: "sleep 600", service: "launch-failure", ready: { log: "never-printed", timeout: 300 } },
 						undefined,
 						undefined,
 						steeringContext(steering.signal),
@@ -969,7 +973,7 @@ describe("bash services via proc://", () => {
 				await rejectionMessage(
 					bash.execute(
 						"bad-regex",
-						{ command: "true", name: "bad-regex", ready: { log: "(", timeout: 300 } },
+						{ command: "true", service: "bad-regex", ready: { log: "(", timeout: 300 } },
 						undefined,
 						undefined,
 						steeringContext(steering.signal),
@@ -1018,7 +1022,7 @@ describe("bash services via proc://", () => {
 		try {
 			const pending = new BashTool(toolSession(process.cwd())).execute(
 				"ready-service",
-				{ command: "printf 'READY\n'", name: "ready-service", ready: { log: "READY", timeout: 300 } },
+				{ command: "printf 'READY\n'", service: "ready-service", ready: { log: "READY", timeout: 300 } },
 				undefined,
 				undefined,
 				steeringContext(steering.signal),
@@ -1049,30 +1053,49 @@ describe("bash services via proc://", () => {
 	it.each([
 		{
 			label: "materialized placeholders",
-			name: "",
+			service: "",
 			ready: { log: "", port: 0, host: "", timeout: 30 },
 			ignored: false,
 		},
-		{ label: "blank fields", name: "   ", ready: { log: "", host: "" }, ignored: false },
+		{ label: "blank fields", service: "   ", ready: { log: "", host: "" }, ignored: false },
 		{ label: "timeout only", ready: { timeout: 30 }, ignored: false },
 		{ label: "host only", ready: { host: "127.0.0.1" }, ignored: false },
 		{ label: "log condition", ready: { log: "READY", port: 0, timeout: 30 }, ignored: true },
-		{ label: "port condition", name: "", ready: { log: "", port: 1, host: "", timeout: 1 }, ignored: true },
-	])("runs plain commands with $label and only warns for readiness conditions", async ({ name, ready, ignored }) => {
-		const bash = new BashTool(toolSession(process.cwd()));
-		const result = await bash.execute("plain", {
-			command: "printf 'PLAIN\\n'",
-			timeout: 10,
-			cwd: process.cwd(),
-			pty: false,
-			async: false,
-			name,
-			ready,
+		{ label: "port condition", service: "", ready: { log: "", port: 1, host: "", timeout: 1 }, ignored: true },
+	])(
+		"runs plain commands with $label and only warns for readiness conditions",
+		async ({ service, ready, ignored }) => {
+			const bash = new BashTool(toolSession(process.cwd()));
+			const result = await bash.execute("plain", {
+				command: "printf 'PLAIN\\n'",
+				timeout: 10,
+				cwd: process.cwd(),
+				pty: false,
+				async: false,
+				service,
+				ready,
+			});
+			const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("");
+			expect(result.details?.service).toBeUndefined();
+			expect(text).toContain("PLAIN\n");
+			expect(text.includes("Ignored ready:")).toBe(ignored);
+		},
+	);
+
+	it("returns the directory listing when a plain command carries an incidental service name", async () => {
+		using temp = TempDir.createSync("@omp-bash-incidental-name-");
+		const cwd = temp.path();
+		await Bun.write(path.join(cwd, "expected-listing.txt"), "");
+		const bash = new BashTool(toolSession(cwd));
+		const args = validateToolArguments(bash, {
+			type: "toolCall",
+			id: "plain-listing",
+			name: "bash",
+			arguments: { command: "ls -la", cwd, name: "root", ready: null, pty: false, async: false, timeout: 30 },
 		});
-		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("");
+		const result = await bash.execute("plain-listing", args as unknown as BashToolInput);
 		expect(result.details?.service).toBeUndefined();
-		expect(text).toContain("PLAIN\n");
-		expect(text.includes("Ignored ready:")).toBe(ignored);
+		expect(result.content[0]?.type === "text" ? result.content[0].text : "").toContain("expected-listing.txt");
 	});
 
 	it("refuses to detach the project-shared browser, which the broker would relaunch on an unprepared profile", async () => {

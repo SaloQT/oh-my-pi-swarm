@@ -930,54 +930,37 @@ fn compile_address_range(
 		let is_step_match = line.current() == '~'; // E.g. 0~2: Pick even-numbered lines
 		line.advance();
 		line.eat_spaces();
-		let is_step_end = if line.current() == '~' {
+		let is_step_end = !is_step_match && !line.eol() && line.current() == '~';
+		if is_step_end {
 			// E.g. /foo/,~10: Start at foo, include all lines until multiple of 10 is
 			// reached.
 			line.advance();
 			line.eat_spaces();
-			true
-		} else {
-			false
-		};
+		}
 
 		if (is_step_match || is_step_end) && context.posix {
 			// ~ steps are a GNU extension.
 			return compilation_error(lines, line, "~step is invalid in POSIX mode");
 		}
 
-		// Look for second address.
-		if !line.eol() {
-			let addr2 = compile_address(lines, line, context)?;
-			// Set step_n to the number specified in the (required numeric) address.
-			let step_n = if is_step_match || is_step_end {
-				match addr2 {
-					Address::Line(n) => n,
-					_ => {
-						return compilation_error(
-							lines,
-							line,
-							"~step can only be specified on numeric addresses",
-						);
-					},
-				}
-			} else {
-				0 // dummy, not used
+		let addr2 = compile_address(lines, line, context)?;
+		let addr2 = if is_step_match || is_step_end {
+			let Address::Line(step) = addr2 else {
+				return compilation_error(lines, line, "~step can only be specified on numeric addresses");
 			};
-
-			if is_line0 && !matches!(addr2, Address::Re(_)) && !is_step_match {
-				return compilation_error(lines, line, ERR_ADDRESS_0_USAGE);
+			if is_step_match {
+				Address::StepMatch(step)
+			} else {
+				Address::StepEnd(step)
 			}
-
-			// If needed, transform Address::Line into Address::Step*.
-			cmd.addr2 = if is_step_match {
-				Some(Address::StepMatch(step_n))
-			} else if is_step_end {
-				Some(Address::StepEnd(step_n))
-			} else {
-				Some(addr2)
-			};
-			n_addr += 1;
+		} else {
+			addr2
+		};
+		if is_line0 && !matches!(addr2, Address::Re(_) | Address::StepMatch(_)) {
+			return compilation_error(lines, line, ERR_ADDRESS_0_USAGE);
 		}
+		cmd.addr2 = Some(addr2);
+		n_addr += 1;
 	}
 
 	// Zero-address read command check
@@ -1064,7 +1047,7 @@ fn compile_address(
 			let number = parse_number(lines, line, true)?.unwrap();
 			Ok(Address::Line(number))
 		},
-		_ => panic!("invalid context address"),
+		_ => compilation_error(lines, line, "expected context address"),
 	}
 }
 

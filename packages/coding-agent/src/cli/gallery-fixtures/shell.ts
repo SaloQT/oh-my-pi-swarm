@@ -67,10 +67,10 @@ export const shellFixtures: Record<string, GalleryFixture> = {
 	bash_service: {
 		label: "Bash service",
 		renderer: "bash",
-		streamingArgs: { command: "bun run dev", name: "web" },
+		streamingArgs: { command: "bun run dev", service: "web" },
 		args: {
 			command: "bun run dev",
-			name: "web",
+			service: "web",
 			ready: { log: "Local:.*http", port: 5173, timeout: 30 },
 		},
 		result: {

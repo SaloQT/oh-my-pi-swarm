@@ -4,6 +4,7 @@ import { type LineRange } from "@oh-my-pi/pi-tui/tools/line-ranges";
 import { splitPathAndSel, isReadableUrlPath } from "@oh-my-pi/pi-tui/tools/read";
 import { toPathList } from "@oh-my-pi/pi-tui/render/render-utils";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as url from "node:url";
 import { glob } from "@oh-my-pi/pi-natives";
@@ -331,7 +332,20 @@ export function resolveToCwd(filePath: string, cwd: string): string {
  * is the filesystem root. Explicit tool path inputs keep the workspace alias.
  */
 export function resolveShellDirectory(filePath: string, cwd: string): string {
-	return resolveDirectory(filePath, cwd, false);
+	if (
+		process.platform === "win32" &&
+		filePath.startsWith("/") &&
+		!filePath.startsWith("//") &&
+		!filePath.includes(":")
+	) {
+		const logical = path.posix.normalize(filePath.replaceAll("\\", "/"));
+		if (logical === "/tmp" || logical.startsWith("/tmp/")) return path.join(os.tmpdir(), logical.slice(5));
+	}
+	const resolved = resolveDirectory(filePath, cwd, false);
+	if (process.platform === "win32" && (/^[\\/](?![\\/])/.test(resolved) || /^[\\/]+$/.test(resolved))) {
+		return path.resolve(cwd, resolved);
+	}
+	return resolved;
 }
 
 function resolveDirectory(filePath: string, cwd: string, aliasWorkspaceRoot: boolean): string {

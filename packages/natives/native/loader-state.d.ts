@@ -11,11 +11,12 @@ export interface EmbeddedAddonFile {
 export interface EmbeddedAddon {
 	platformTag: string;
 	version: string;
+	hash: string;
 	files: EmbeddedAddonFile[];
 }
 
 export interface DetectCompiledBinaryInput {
-	embeddedAddon: EmbeddedAddon | null | undefined;
+	embeddedAddon: Pick<EmbeddedAddon, "platformTag" | "version" | "files"> | null | undefined;
 	env: Record<string, string | undefined>;
 	importMetaUrl: string | null | undefined;
 }

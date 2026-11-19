@@ -29,15 +29,31 @@ fn physical(ctx: &mut Ctx<'_, '_>, o: &Opts<'_>) -> Result<bool, Need> {
 	}
 }
 
+#[cfg(windows)]
+fn windows_directory_alias(cwd: &[u8], dir: &[u8]) -> Option<BString> {
+	if let Some(drive) = crate::bash::fs::msys_drive_path(dir) {
+		return Some(drive);
+	}
+	if url_root_len(cwd).is_some() || url_root_len(dir).is_some() {
+		return None;
+	}
+	match pi_builtins::normalize_shell_path(dir.to_path().ok()?) {
+		std::borrow::Cow::Owned(path) if path.is_absolute() => {
+			Some(path.into_os_string().into_encoded_bytes().into())
+		},
+		_ => None,
+	}
+}
+
 /// `dir` made absolute against `cwd` with `.` and `..` resolved textually
 /// (`cd -L`). A URL path ([`url_root_len`]) keeps its `scheme://` root, which
 /// `..` never climbs above. On Windows an MSYS drive alias (`/c/x`) is the
 /// drive path it names.
 pub fn logical(cwd: &[u8], dir: &[u8]) -> BString {
 	#[cfg(windows)]
-	let drive_path = crate::bash::fs::msys_drive_path(dir);
+	let alias = windows_directory_alias(cwd, dir);
 	#[cfg(windows)]
-	let dir: &[u8] = drive_path.as_deref().map_or(dir, Vec::as_slice);
+	let dir: &[u8] = alias.as_ref().map_or(dir, |path| path.as_slice());
 	#[cfg(windows)]
 	if url_root_len(dir).is_none()
 		&& let (Ok(cwd), Ok(dir)) = (cwd.to_path(), dir.to_path())
@@ -113,6 +129,10 @@ pub fn cd(ctx: &mut Ctx<'_, '_>, args: &[BString]) -> R {
 	// keeps `cd -L`'s textual view: a provider has no symlinks to follow).
 	let resolve = |p: &[u8]| {
 		if physical && url_root_len(&cwd).is_none() && url_root_len(p).is_none() {
+			#[cfg(windows)]
+			if let Some(alias) = windows_directory_alias(&cwd, p) {
+				return alias;
+			}
 			absolute(&cwd, p)
 		} else {
 			logical(&cwd, p)

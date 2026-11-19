@@ -6,6 +6,7 @@ import {
 	WALL_TIME_NOTICE_MIN_MS,
 } from "@oh-my-pi/pi-tui/tools/bash";
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { type } from "@oh-my-pi/omptype";
 import type {
 	AgentTool,
@@ -465,7 +466,7 @@ const bashSchemaWithService = type({
 	"timeout?": type("number").describe(BASH_TIMEOUT_DESCRIPTION),
 	"cwd?": "string",
 	"pty?": "boolean",
-	"name?": "string <= 48",
+	"service?": type("string <= 48").describe("Unique service name. Set only to launch a long-lived service."),
 	"ready?": type({
 		"log?": "string",
 		"port?": "number",
@@ -480,7 +481,7 @@ const bashSchemaWithAsyncAndService = type({
 	"cwd?": "string",
 	"pty?": "boolean",
 	"async?": "boolean",
-	"name?": "string <= 48",
+	"service?": type("string <= 48").describe("Unique service name. Set only to launch a long-lived service."),
 	"ready?": type({
 		"log?": "string",
 		"port?": "number",
@@ -499,7 +500,7 @@ export interface BashToolInput {
 	command: string;
 	timeout?: number;
 	cwd?: string;
-	name?: string;
+	service?: string;
 	ready?: ServiceReady;
 	async?: boolean;
 	pty?: boolean;
@@ -512,24 +513,24 @@ export interface BashToolInput {
  * as `""`; a whitespace-only service name is no more a name than a missing one.
  */
 function blankToUndefined(value: string | undefined): string | undefined {
-	const trimmed = value?.trim();
+	const trimmed = typeof value === "string" ? value.trim() : undefined;
 	return trimmed ? trimmed : undefined;
 }
 
 /**
- * Drops readiness fields that carry no condition, and the whole spec when none
- * survive. An empty `log` pattern would otherwise match the first byte of
+ * Drops readiness fields that carry no condition, and the whole spec when
+ * there is no log or port to wait for. An empty `log` pattern would otherwise match the first byte of
  * output, an empty `host` would break the TCP probe, and a zero `port` (how
  * tool-call layers materialize an unset number; no listener has it) would fail
  * port validation, so placeholder values must not reach {@link startService}.
  */
 function normalizeReady(ready: ServiceReady | undefined): ServiceReady | undefined {
 	if (!ready) return undefined;
-	const log = blankToUndefined(ready.log);
+	const log = blankToUndefined(ready.log) === undefined ? undefined : ready.log;
 	const host = blankToUndefined(ready.host);
 	const port = Number.isFinite(ready.port) && ready.port !== 0 ? ready.port : undefined;
+	if (log === undefined && port === undefined) return undefined;
 	const timeout = Number.isFinite(ready.timeout) ? ready.timeout : undefined;
-	if (log === undefined && host === undefined && port === undefined && timeout === undefined) return undefined;
 	return { log, host, port, timeout };
 }
 
@@ -637,10 +638,11 @@ function noticeUrlWrites(notices: string[]): (report: UrlWriteReport) => void {
 	};
 }
 
-/** Explicit tool `cwd` keeps the workspace-root alias; a hoisted shell `cd` does not. */
-function resolveCommandCwd(cwd: string | undefined, sessionCwd: string, hoistedShellCwd: boolean): string {
+/** An explicit tool `cwd` keeps the workspace-root alias. */
+function resolveCommandCwd(cwd: string | undefined, sessionCwd: string): string {
 	if (!cwd) return sessionCwd;
-	return hoistedShellCwd ? resolveShellDirectory(cwd, sessionCwd) : resolveToCwd(cwd, sessionCwd);
+	if (process.platform === "win32" && !/^\/+$/.test(cwd)) return resolveShellDirectory(cwd, sessionCwd);
+	return resolveToCwd(cwd, sessionCwd);
 }
 
 /**
@@ -677,7 +679,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const command = typeof rawCommand === "string" ? rawCommand : "";
 		// An intercepted call is refused outright; asking first would only approve a doomed call.
 		const cwdCommand = input.cwd ? command : (extractLeadingCdTarget(command)?.rest ?? command);
-		const name = typeof input.name === "string" ? blankToUndefined(input.name) : undefined;
+		const name = blankToUndefined(input.service);
 		const interception = this.#interception(command, cwdCommand, name, ctx?.toolNames ?? []);
 		if (interception) {
 			return { tier: "exec", override: true, policy: "deny", reason: interception.replace(/^Blocked:\s*/u, "") };
@@ -1407,7 +1409,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			command: rawCommand,
 			timeout: rawTimeout,
 			cwd,
-			name: rawName,
+			service: rawService,
 			ready: rawReady,
 			async: rawAsync,
 			pty,
@@ -1434,17 +1436,18 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// directory; anything else (URL targets included) stays with the shell.
 		// The target is a shell path: `/` is the filesystem root, not the workspace
 		// alias an explicit tool `cwd` keeps.
-		let hoistedShellCwd = false;
-		if (!cwd) {
-			const cd = extractLeadingCdTarget(command);
-			const virtualTarget = cd !== null && InternalUrlRouter.instance().canHandle(cd.path);
-			const semicolonDirectory =
-				cd?.separator === ";" &&
-				!virtualTarget &&
-				(await fs.promises.stat(resolveShellDirectory(cd.path, this.session.cwd)).catch(() => null))?.isDirectory();
-			if (cd && (cd.separator === "&&" || semicolonDirectory === true)) {
-				hoistedShellCwd = !virtualTarget;
-				cwd = cd.path;
+		// Leave names affected by CDPATH or HOME, and failed lookups, to Bash.
+		const cd = cwd ? null : extractLeadingCdTarget(command);
+		let hoistedHostCwd: string | undefined;
+		if (cd) {
+			const virtualTarget = InternalUrlRouter.instance().canHandle(cd.path);
+			const literalTarget = path.isAbsolute(cd.path) || /^\.{1,2}(?:[\\/]|$)/.test(cd.path);
+			if (!virtualTarget && literalTarget) {
+				const resolved = resolveShellDirectory(cd.path, this.session.cwd);
+				if ((await fs.promises.stat(resolved).catch(() => null))?.isDirectory()) hoistedHostCwd = resolved;
+			}
+			if ((virtualTarget && cd.separator === "&&") || hoistedHostCwd !== undefined) {
+				cwd = hoistedHostCwd ?? cd.path;
 				command = cd.rest;
 				if (cd.separator === ";") ran.cdSeparator = ";";
 			}
@@ -1452,9 +1455,9 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		// Mode selection runs on normalized fields: a caller that materializes
 		// every optional argument with empty or placeholder values still asked
 		// for a plain command. Only `async: true` is an async request, a blank
-		// `name` is no service name, and service-only fields with nothing in
+		// `service` is no service name, and service-only fields with nothing in
 		// them are not a service request.
-		const name = blankToUndefined(rawName);
+		const name = blankToUndefined(rawService);
 		const ready = normalizeReady(rawReady);
 		const asyncRequested = rawAsync === true;
 		const pendingNotices: string[] = [];
@@ -1464,7 +1467,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 				pendingNotices.push("Ignored timeout: service-only; readiness follows ready.timeout.");
 			if (asyncRequested)
 				pendingNotices.push("Ignored async: service-only; a service start is asynchronous already.");
-		} else if (ready !== undefined && (ready.log !== undefined || ready.port !== undefined)) {
+		} else if (ready !== undefined) {
 			// Host/timeout only configure a readiness condition; neither requests one.
 			// Keep service validation unchanged, but only warn when a condition was
 			// actually ignored.
@@ -1474,7 +1477,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			throw new ToolError("Async bash execution is disabled. Enable async.enabled to use async mode.");
 		}
 
-		const interception = this.#interception(rawCommand, command, name, ctx?.toolNames ?? []);
+		const interception = this.#interception(rawCommand, cd?.rest ?? command, name, ctx?.toolNames ?? []);
 		if (interception) throw new ToolError(interception);
 
 		if (cfgWorktreeClone.get(this.session.settings)) {
@@ -1495,7 +1498,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 		const approvalTier = typeof approval === "string" ? approval : approval.tier;
 		const router = InternalUrlRouter.instance();
 		const virtualCwd = cwd && router.canHandle(cwd) ? router.normalize(cwd) : undefined;
-		const commandCwd = virtualCwd ?? resolveCommandCwd(cwd, this.session.cwd, hoistedShellCwd);
+		const commandCwd = virtualCwd ?? hoistedHostCwd ?? resolveCommandCwd(cwd, this.session.cwd);
 		if (cwd) ran.cwd = commandCwd;
 		if (virtualCwd !== undefined) {
 			if (name !== undefined || canUseInteractiveBashPty(pty === true, ctx)) {
@@ -1516,7 +1519,7 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 			if (cwdStat.type !== "directory") {
 				throw new ToolError(`Working directory is not a directory: ${virtualCwd}`);
 			}
-		} else {
+		} else if (hoistedHostCwd === undefined) {
 			let cwdStat: fs.Stats;
 			try {
 				cwdStat = await fs.promises.stat(commandCwd);

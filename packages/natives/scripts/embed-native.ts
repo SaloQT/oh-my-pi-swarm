@@ -97,11 +97,16 @@ export async function embeddedAddonFiles({
 		({ variant, filename, bytes }, index) =>
 			`{ variant: ${JSON.stringify(variant)}, filename: ${JSON.stringify(filename)}, size: ${bytes.length}, zstdPath: zstdPath${index} }`,
 	);
+	const hash = new Bun.CryptoHasher("sha256");
+	for (const { filename, bytes } of available) {
+		hash.update(`${filename}:${bytes.length}\0`).update(bytes);
+	}
 	const manifest = `${imports.join("\n")}
 
 export const embeddedAddon = {
 	platformTag: ${JSON.stringify(platformTag)},
 	version: ${JSON.stringify(version)},
+	hash: ${JSON.stringify(hash.digest("hex").slice(0, 16))},
 	files: [
 		${files.join(",\n\t\t")},
 	],

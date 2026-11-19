@@ -113,6 +113,10 @@ async fn requested_cwd(core: &ShellSessionCore, cwd: Option<&str>) -> Result<Opt
 		return Ok(None);
 	}
 	let path = Path::new(cwd);
+	#[cfg(windows)]
+	let native = pi_builtins::normalize_shell_path(path);
+	#[cfg(windows)]
+	let path = native.as_ref();
 	let target = if pi_vfs::is_virtual_path(path) {
 		path.to_path_buf()
 	} else if path.is_absolute() {
@@ -240,6 +244,15 @@ pub struct Shell {
 	active:      ActiveSession,
 }
 
+/// Keep unquoted Windows drive paths intact before the POSIX parser runs.
+fn normalize_run_command(command: String) -> String {
+	#[cfg(windows)]
+	if let std::borrow::Cow::Owned(rewritten) = crate::windows::normalize_command(&command) {
+		return rewritten;
+	}
+	command
+}
+
 impl Shell {
 	#[must_use]
 	pub fn new(options: Option<ShellOptions>) -> Self {
@@ -327,7 +340,7 @@ impl Shell {
 		mut cancel_token: CancelToken,
 	) -> Result<ShellRunResult> {
 		let run_config = ShellRunConfig {
-			command:    options.command,
+			command:    normalize_run_command(options.command),
 			cwd:        options.cwd,
 			env:        options.env,
 			minimizer:  self.config.minimizer.clone(),
@@ -402,7 +415,7 @@ pub async fn execute_shell(
 		seed:          None,
 	};
 	let run_config = ShellRunConfig {
-		command: options.command,
+		command: normalize_run_command(options.command),
 		cwd: options.cwd,
 		env: options.env,
 		minimizer,
@@ -443,7 +456,7 @@ pub async fn execute_shell_streams(
 		seed:          None,
 	};
 	let run_config = ShellRunConfig {
-		command:    options.command,
+		command:    normalize_run_command(options.command),
 		cwd:        options.cwd,
 		env:        options.env,
 		minimizer:  None,
