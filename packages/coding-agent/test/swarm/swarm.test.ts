@@ -212,7 +212,10 @@ describe("native swarm control tool", () => {
 					},
 				},
 			}) as unknown as AgentToolContext;
-		const mode = createInteractiveModeContext({ session: { getToolByName: () => f.tool } });
+		const tools = await createTools(f.session, ["swarm"]);
+		const mode = createInteractiveModeContext({
+			session: { getToolByName: name => tools.find(tool => tool.name === name) },
+		});
 		expect(await executeBuiltinSlashCommand("/swarm models", { ctx: mode })).toBe(true);
 		expect(titles).toHaveLength(3);
 		expect(f.model.calls).toHaveLength(0);

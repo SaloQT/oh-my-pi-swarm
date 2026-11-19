@@ -29,8 +29,14 @@ export async function updateFork(opts: UpdateOptions): Promise<UpdateOutcome> {
 	if (opts.channel === "canary") throw new Error("This installation tracks the swarm branch of your fork.");
 	const revision = await forkHead();
 	console.log(`Swarm fork · installed ${FORK_REVISION?.slice(0, 12)} · branch ${revision.slice(0, 12)}`);
-	if (revision === FORK_REVISION && !opts.force) return { kind: "current" };
-	if (opts.check) return { kind: "available", version: revision };
+	if (revision === FORK_REVISION && !opts.force) {
+		console.log("Your swarm fork is up to date.");
+		return { kind: "current" };
+	}
+	if (opts.check) {
+		console.log("A fork build is available to install.");
+		return { kind: "available", version: revision };
+	}
 	const script = path.join(path.dirname(process.execPath), "fork-update", "versions", FORK_REVISION!, "update.py");
 	if (!(await Bun.file(script).exists()))
 		throw new Error("The fork installer is missing. Use the omp-update skill to restore it.");
