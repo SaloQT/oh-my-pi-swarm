@@ -2,6 +2,8 @@
 
 ## Default Context
 
+The personal Windows swarm build tracks the `swarm` branch by commit, even between upstream version bumps. Its source update, verification and recovery workflow is in [the OMP update skill](scripts/swarm-fork/SKILL.md).
+
 This repo contains multiple packages, but **`packages/coding-agent/`** is the primary focus. Unless otherwise specified, assume work refers to this package.
 
 **Terminology**: When the user says "agent" or asks "why is agent doing X", they mean the **coding-agent package implementation**, not you (the assistant). The coding-agent is a CLI tool — questions about its behavior refer to code in `packages/coding-agent/`, not your current session.

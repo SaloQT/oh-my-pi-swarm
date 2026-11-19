@@ -27,7 +27,7 @@ export const memberSchema = type({
 	agentId: "string",
 	sessionFile: "string | null",
 	model: "string",
-	role: "'worker' | 'coordinator' | 'narrator' | 'monitor'",
+	role: "'worker' | 'reviewer' | 'coordinator' | 'narrator' | 'monitor'",
 	wakeMode: "'mentions' | 'any' | null",
 	waitSince: "number.integer >= 0 | null",
 	lastReadSeq: sequenceSchema,
@@ -48,6 +48,9 @@ export const memberSchema = type({
 });
 export type SwarmMember = typeof memberSchema.infer;
 export type MemberRole = SwarmMember["role"];
+export function isSwarmWorker(role: MemberRole): boolean {
+	return role === "worker" || role === "reviewer";
+}
 export type MemberState = "working" | "waiting" | "stopped" | "killed";
 
 export const channelSchema = type({

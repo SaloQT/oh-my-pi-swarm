@@ -84,6 +84,8 @@ export interface CleanupStaleNativeVersionsInput {
 }
 
 export function cleanupStaleNativeVersions(input: CleanupStaleNativeVersionsInput): string[];
+export function embeddedAddonDir(versionedDir: string, file: { hash?: string }): string;
+export function cleanupStaleEmbeddedBuilds(options: { versionedDir: string; keep: string[] }): string[];
 
 export function prepareNativeVersionDir(versionedDir: string): void;
 

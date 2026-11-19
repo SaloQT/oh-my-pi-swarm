@@ -33,6 +33,8 @@ export interface SwarmLaunchPlan {
 	brief: string;
 	model: string;
 	coordinatorModel: string;
+	/** Exact member identity selected by the operator for this board and role. */
+	selectedModel?: string;
 	cwd: string;
 	forkFrom?: string;
 	context: Omit<SwarmMemberContext, "agentId">;

@@ -223,6 +223,11 @@ describe("BoardStore append", () => {
 		const { store } = fx;
 		seedSwarm(store);
 		addWorker(store, "dave", { channels: ["parser", "ui"] });
+		addWorker(store, "reviewer", { role: "reviewer" });
+		expectRefusal(() => store.append("reviewer", "restricted", "ui"), /not subscribed/);
+		expectRefusal(() => store.select("reviewer", { channel: "*" }), /All-channel/);
+		const privatePost = store.append("dave", "private", "ui");
+		expect(store.visible(privatePost, "reviewer")).toBe(false);
 
 		expect(store.append("alice", "in my area").channel).toBe("parser");
 		expect(store.append("dave", "first channel wins").channel).toBe("parser");

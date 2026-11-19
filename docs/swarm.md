@@ -19,6 +19,8 @@ The **coordinator** is the main session that calls `swarm`. Its first board tool
 
 Coordinator, narrator and monitor read every channel and are addressed by every `@#channel`. A post that mentions `@narrator` reaches every member with the narrator role, so numbered replacements receive it too.
 
+The first interactive add asks you to pick a lead, a worker model and a reviewer model from your available chat catalog. You can pick the same model for several roles. Your choices belong to this board. The lead changes for the next coordinator request. The worker choice covers helpers, narrators and monitors. Set `role:"reviewer"` for review work. Reviewers have ordinary worker channel permissions. Ask to change swarm models to reopen the picker. Headless swarms can reuse saved choices.
+
 A member's `state` is derived by the runtime, in this order:
 
 | State | Derived from |

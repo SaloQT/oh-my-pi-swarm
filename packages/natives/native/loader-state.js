@@ -239,6 +239,24 @@ export function prepareNativeVersionDir(versionedDir) {
  * @returns {string[]}
  */
 export function cleanupStaleNativeVersions({ nativesDir, currentVersion }) {
+	return cleanupCacheDirectories(nativesDir, name => isOlderReleaseVersion(name, currentVersion));
+}
+
+/** @param {string} versionedDir @param {{ hash?: string }} file */
+export function embeddedAddonDir(versionedDir, file) {
+	return typeof file.hash === "string" && /^[0-9a-f]{16}$/.test(file.hash)
+		? path.join(versionedDir, `embedded-${file.hash}`)
+		: versionedDir;
+}
+
+/** @param {{ versionedDir: string; keep: string[] }} options */
+export function cleanupStaleEmbeddedBuilds({ versionedDir, keep }) {
+	return cleanupCacheDirectories(versionedDir, name =>
+		/^embedded-[0-9a-f]{16}$/.test(name) && !keep.includes(path.join(versionedDir, name)));
+}
+
+/** @param {string} nativesDir @param {(name: string) => boolean} eligible */
+function cleanupCacheDirectories(nativesDir, eligible) {
 	const removed = [];
 	let entries;
 	try {
@@ -248,7 +266,7 @@ export function cleanupStaleNativeVersions({ nativesDir, currentVersion }) {
 	}
 
 	for (const entry of entries) {
-		if (!entry.isDirectory() || !isOlderReleaseVersion(entry.name, currentVersion)) continue;
+		if (!entry.isDirectory() || entry.isSymbolicLink() || !eligible(entry.name)) continue;
 		const targetPath = path.join(nativesDir, entry.name);
 		try {
 			const stat = fs.statSync(targetPath);
@@ -512,7 +530,7 @@ function maybeExtractEmbeddedAddon(ctx, errors, targetDir, file) {
 	startupMarker("native:extractEmbeddedAddon:start");
 	try {
 		prepareNativeVersionDir(ctx.versionedDir);
-		fs.mkdirSync(targetDir, { recursive: true });
+		prepareNativeVersionDir(targetDir);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
 		errors.push(`embedded addon dir: ${message}`);
@@ -1011,7 +1029,7 @@ export function loadNative() {
 		embeddedAddon.version === ctx.packageVersion ? embeddedAddon : null;
 	function* candidates() {
 		if (embedded) {
-			const embeddedDir = path.join(ctx.versionedDir, `embedded-${embedded.hash}`);
+			const embeddedDir = embeddedAddonDir(ctx.versionedDir, embedded);
 			const primary = selectEmbeddedAddonFile(ctx.selectedVariant);
 			const fallback = embedded.files.find(file => file.variant === "baseline");
 			for (const file of new Set([primary, fallback])) {
@@ -1034,7 +1052,8 @@ export function loadNative() {
 			configureGrammarDir(bindings, ctx.nativesDir);
 			loadedAddon = describeLoadedAddon(bindings, candidate, ctx);
 			reportStaleWorkspaceAddon(ctx, loadedAddon);
-	        cleanupStaleNativeVersions({ nativesDir: ctx.nativesDir, currentVersion: ctx.packageVersion });
+			cleanupStaleNativeVersions({ nativesDir: ctx.nativesDir, currentVersion: ctx.packageVersion });
+			if (embedded) cleanupStaleEmbeddedBuilds({ versionedDir: ctx.versionedDir, keep: [path.dirname(candidate)] });
 			startupMarker("native:loadNative:done");
 			return bindings;
 		} catch (err) {

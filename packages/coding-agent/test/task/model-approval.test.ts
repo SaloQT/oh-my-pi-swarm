@@ -93,6 +93,16 @@ interface Row {
 	approved: boolean;
 }
 
+it("a confirmed swarm identity still requires live availability and the operator allowlist", () => {
+	const grants = { settings: Settings.isolated(), agentName: "swarm-member", swarmModels: ["mock/target"] };
+	expect(approved(target, grants)).toBe(true);
+	expect(approved(other, grants)).toBe(false);
+	expect(
+		approved(target, { ...grants, settings: Settings.isolated({ "task.perCallModelAllow": ["mock/other"] }) }),
+	).toBe(false);
+	expect(approved(target, grants, { getAll: () => [target], getAvailable: () => [] })).toBe(false);
+});
+
 const rows: Row[] = [
 	{ name: "nothing configured", approved: false },
 	{ name: "configured chat role value", settings: { modelRoles: { review: "mock/target" } }, approved: true },

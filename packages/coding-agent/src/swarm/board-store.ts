@@ -5,6 +5,7 @@ import * as logger from "@oh-my-pi/pi-utils/logger";
 import { parseMentions } from "./mentions";
 import {
 	channelsSchema,
+	isSwarmWorker,
 	memberNameSchema,
 	memberSchema,
 	membersSchema,
@@ -238,7 +239,7 @@ export class BoardStore {
 		if (destination !== "main") {
 			const area = this.#channels.get(destination);
 			if (!area || area.archived) throw new SwarmRefusal(`Channel ${destination} is unavailable for posts`);
-			if (member.role === "worker" && !member.channels.includes(destination)) {
+			if (isSwarmWorker(member.role) && !member.channels.includes(destination)) {
 				throw new SwarmRefusal(`Member ${agent} is not subscribed to ${destination}`);
 			}
 		}
@@ -291,7 +292,7 @@ export class BoardStore {
 		return post.mentions.some(mention => {
 			if (!mention.startsWith("#")) return false;
 			const channel = this.#channels.get(mention.slice(1));
-			return !!channel && !channel.archived && (member.role !== "worker" || channel.subscribers.includes(name));
+			return !!channel && !channel.archived && (!isSwarmWorker(member.role) || channel.subscribers.includes(name));
 		});
 	}
 
@@ -299,7 +300,7 @@ export class BoardStore {
 		const member = this.member(name);
 		const channel = post.channel ?? "main";
 		if (explicitChannel && explicitChannel !== "*" && channel !== explicitChannel) return false;
-		if (member.role !== "worker" || channel === "main" || this.addresses(post, name)) return true;
+		if (!isSwarmWorker(member.role) || channel === "main" || this.addresses(post, name)) return true;
 		if (!member.channels.includes(channel)) return false;
 		return explicitChannel !== undefined || post.seq > (member.subscribedSince?.[channel] ?? 0);
 	}
@@ -311,7 +312,7 @@ export class BoardStore {
 		if (!Number.isSafeInteger(since) || since < 0) throw new SwarmRefusal("since must be a nonnegative safe integer");
 		if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2000)
 			throw new SwarmRefusal("limit must be between 1 and 2000");
-		if (options.channel === "*" && member.role === "worker")
+		if (options.channel === "*" && isSwarmWorker(member.role))
 			throw new SwarmRefusal("All-channel reads require a coordinator, narrator or monitor");
 		return structuredClone(
 			this.#posts.filter(post => post.seq > since && this.visible(post, name, options.channel)).slice(0, limit),

@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | `status` | — | Roster, individual cursors, title, head, directory and capabilities |
 | `models` | — | Available, operator-approved exact model selectors and names |
+| `setup` | — | Reopen the interactive catalog picker for lead, worker and reviewer |
 | `add` | `name`, `brief`; optional `model`, `channels`, `n`, `tasks`, `fork`, `workspace`, `role` | New members and complete roster |
 | `model` | `model`; optional `name` (self) | Updated model for self or an idle member |
 | `kill` | `name` | Permanently killed member or numbered group |
@@ -28,7 +29,7 @@ Every result carries `boardUri`, which can be printed in chat prose as a clickab
 
 Names use lowercase letters, digits and hyphens, starting with a letter, up to 40 characters. `all` and `coordinator` are reserved. Killed names remain reserved. `n` and `tasks` create `<name>-1..k`; group mentions and kills use the base name.
 
-An omitted model uses the coordinator's active model, including for helpers created by another member. Swarm model selection follows `swarm.enabled`; task/eval selection follows `task.perCallModel`. Exact selections pass the native model resolver and operator-grant policy, including the live coordinator's model grant. A successful switch persists in the same conversation and applies after park/revive. A member may switch its own model during its turn; another member must be waiting or stopped. Quota failures retain the member with `error:"quota"` and state `waiting`; posts that name it still wake it. A model switch clears that error and retries the failed turn on the new model.
+The first interactive add opens the catalog picker. Use `/swarm models` to choose again. An omitted model uses the board's reviewer choice for review work and its worker choice for other members, including helpers. A headless board with no choices inherits the lead. The member choices respect `task.perCallModelAllow` and exact chat availability. A successful switch persists in the same conversation and applies after park/revive. Another member must be waiting or stopped before switching. A model switch can retry a turn that failed on quota.
 
 The coordinator may kill, switch or move any member. Every other member may kill the helpers it added, and switch or move itself and the helpers it added.
 

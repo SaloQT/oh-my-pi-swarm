@@ -24,7 +24,7 @@ export const addSchema = type({
 	"n?": "number.integer >= 1",
 	"fork?": memberNameSchema,
 	"workspace?": "'inherit' | 'share' | 'branch'",
-	"role?": "'worker' | 'narrator' | 'monitor'",
+	"role?": "'worker' | 'reviewer' | 'narrator' | 'monitor'",
 	"+": "reject",
 });
 export const channelActionSchema = type({
@@ -37,6 +37,7 @@ export const channelActionSchema = type({
 	"+": "reject",
 });
 export const controlSchema = type({ action: "'status'", "+": "reject" })
+	.or({ action: "'setup'", "+": "reject" })
 	.or({ action: "'models'", "+": "reject" })
 	.or(addSchema)
 	.or({ action: "'model'", model: "string > 0", "name?": memberNameSchema, "+": "reject" })

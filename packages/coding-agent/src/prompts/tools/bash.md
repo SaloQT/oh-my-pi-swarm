@@ -1,4 +1,5 @@
 Persistent bash 5.3.
+Use the Windows `powershell` tool for PowerShell scripts and cmdlets when available.
 cwd will reset after each turn, don't rely on cd; `pty` = interactive.
 Internal URIs work as paths for builtins/coreutils, redirects, globs.
 In-process builtins, ahead of PATH: {{join builtins ", "}}.

@@ -1620,7 +1620,7 @@ export class AssistantMessageComponent extends Container {
 		const md =
 			kind === "text"
 				? new Markdown(text, 1, 0, this.#getProseTheme(), this.#getProseTextStyle(), 0)
-				: new Markdown(text, 1, 0, getMarkdownTheme(), {
+				: new Markdown(text, 3, 0, getMarkdownTheme(), {
 						color: (value: string) => theme.fg("thinkingText", value),
 						italic: true,
 					});
@@ -2284,7 +2284,7 @@ export class AssistantMessageComponent extends Container {
 							(c.type === "thinking" && resolveThinkingDisplay(c, this.#proseOnlyThinking).visible),
 					);
 
-				// Thinking traces in thinkingText color, italic
+				this.#contentContainer.addChild(new Text(theme.fg("thinkingText", "▸ thinking"), 1, 0));
 				const md = this.#createMarkdown("thinking", thinkingText, this.#lockScope(i));
 				md.transientRenderCache = this.#lastUpdateTransient;
 				this.#contentContainer.addChild(md);

@@ -555,6 +555,10 @@ export async function runCli(argv: string[]): Promise<void> {
 		process.stdout.write(formatLicenseOutput());
 		return;
 	}
+	if (resolvedArgv[0] === "--fork-revision") {
+		console.log(process.env.OMP_SWARM_REVISION || "unstamped");
+		return;
+	}
 	const helpOrVersion =
 		resolvedArgv[0] === "--help" ||
 		resolvedArgv[0] === "-h" ||

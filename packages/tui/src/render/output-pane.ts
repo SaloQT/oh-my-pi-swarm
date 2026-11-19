@@ -52,6 +52,41 @@ export function splitTerminalOutputLines(text: string): string[] {
 	});
 }
 
+const ANSI_SEQUENCE_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/gu;
+
+/** A row that renders as whitespace once ANSI sequences are removed. */
+function isBlankRow(line: string): boolean {
+	return line.replace(ANSI_SEQUENCE_RE, "").trim() === "";
+}
+
+/**
+ * Collapse runs of blank rows to at most `maxBlank` and drop blank rows before
+ * the first and after the last content row.
+ *
+ * Display-only: tool results, artifacts and the model-facing text keep their
+ * original rows, so nothing a consumer reads changes. The original array is
+ * returned unchanged when no run needed collapsing, which preserves the array
+ * identity the {@link OutputPane} caches rely on. Rows that carry a terminal
+ * image payload are content, not blanks.
+ */
+export function condenseBlankRows(lines: readonly string[], maxBlank = 1): readonly string[] {
+	if (lines.length === 0) return lines;
+	const out: string[] = [];
+	let pending = 0;
+	for (const line of lines) {
+		if (isBlankRow(line)) {
+			pending += 1;
+			continue;
+		}
+		if (out.length > 0 && pending > 0) {
+			for (let i = 0; i < Math.min(pending, maxBlank); i += 1) out.push("");
+		}
+		pending = 0;
+		out.push(line);
+	}
+	return out.length === lines.length ? lines : out;
+}
+
 function defaultHiddenLabel(hidden: number, shown: number, total: number, edge: OutputPaneEdge): string {
 	return edge === "tail"
 		? `… (${hidden} earlier lines, showing ${shown} of ${total})`
@@ -65,7 +100,9 @@ function defaultHiddenLabel(hidden: number, shown: number, total: number, edge: 
  */
 export function formatOutputPaneLines(options: OutputPaneFormatOptions, theme: Theme): OutputPaneFormatResult {
 	const edge = options.edge ?? "head";
-	const rawLines = options.lines;
+	// Blank rows in command output are padding, not information: collapse a run
+	// to one row so a verbose command does not eat the viewport.
+	const rawLines = condenseBlankRows(options.lines);
 	const sixelMask =
 		TERMINAL.imageProtocol === ImageProtocol.Sixel && rawLines.length > 0 ? getSixelLineMask(rawLines) : undefined;
 	const hasSixel = sixelMask?.some(Boolean) ?? false;
@@ -135,7 +172,10 @@ export function describeOutputLines(lines: readonly string[], options: NativeOut
 	const limit = options.expanded ? options.expandedMaxLines : options.collapsedMaxLines;
 	const preview =
 		limit !== undefined && Number.isFinite(limit) ? { lines: Math.max(0, Math.floor(limit)) } : undefined;
-	const described = ansi(lines.join("\n"), { follow: options.edge === "tail" ? true : undefined, preview });
+	const described = ansi(condenseBlankRows(lines).join("\n"), {
+		follow: options.edge === "tail" ? true : undefined,
+		preview,
+	});
 	return options.key === undefined ? described : { ...described, key: options.key };
 }
 

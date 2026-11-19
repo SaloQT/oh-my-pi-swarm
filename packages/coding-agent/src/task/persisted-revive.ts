@@ -1,7 +1,8 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { logger } from "@oh-my-pi/pi-utils";
-import { getSwarmMemberContext } from "../swarm/context";
+import { getSwarmMemberContext, SWARM_MEMBER_AGENT } from "../swarm/context";
+import { readSwarmModels } from "../swarm/model-choices";
 import { MAIN_AGENT_RULE_NAME, SUB_AGENT_RULE_NAME } from "../capability/rule";
 import { validateAgentAccountPools } from "../config/account-pools";
 import type { Model } from "@oh-my-pi/pi-ai";
@@ -294,6 +295,14 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 					)
 				: undefined;
 			const matchPreferences = structuredClone(getModelMatchPreferences(spec.settings.grantAuthority()));
+			const rootFile =
+				swarmMember?.agentId === ref.id && init.agent === SWARM_MEMBER_AGENT
+					? spec.root.sessionManager.getSessionFile()
+					: undefined;
+			const swarmModels =
+				rootFile && swarmMember
+					? readSwarmModels(spec.settings.getAgentDir(), rootFile, swarmMember.id)?.approved
+					: undefined;
 			// One grants object per live parent model keeps approval decisions cached across requests.
 			const grantsByParentModel = new Map<string | undefined, PerCallModelGrants>();
 			const grantsFor = (parentModelPattern: string | undefined): PerCallModelGrants => {
@@ -306,6 +315,7 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 						agentSource: configuredAgent?.source,
 						agentRemoved: configuredAgent === undefined,
 						parentModelPattern,
+						swarmModels,
 						matchPreferences,
 					};
 					grantsByParentModel.set(parentModelPattern, grants);

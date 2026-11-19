@@ -203,7 +203,9 @@ export function buildSwarmBoardRows(state: SwarmBoardState, tab: SwarmBoardTab, 
 					id: "work",
 					title: "Work",
 					goal: "",
-					tasks: state.members.filter(member => member.role === "worker").map(member => member.name),
+					tasks: state.members
+						.filter(member => member.role === "worker" || member.role === "reviewer")
+						.map(member => member.name),
 				},
 			];
 			for (const group of groups) {

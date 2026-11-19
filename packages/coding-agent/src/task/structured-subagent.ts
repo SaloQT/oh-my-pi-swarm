@@ -129,7 +129,7 @@ export interface StructuredSubagentRequest {
 	session: ToolSession;
 	invocationKind: "task" | "eval";
 	/** Native frontend whose setting exposes this exact model selector; model grants remain shared. */
-	modelSurface?: { kind: "swarm"; coordinatorModel: string };
+	modelSurface?: { kind: "swarm"; coordinatorModel: string; selectedModel?: string };
 	assignment: string;
 	/** Seed a member from persisted conversation history. */
 	forkFrom?: string;
@@ -444,6 +444,7 @@ function preflightPerCallModel(
 		agentModel: agent.model,
 		agentSource: agent.source,
 		parentModelPattern: request.modelSurface?.coordinatorModel ?? parentModelPattern,
+		swarmModels: request.modelSurface?.selectedModel ? [request.modelSurface.selectedModel] : undefined,
 		matchPreferences: structuredClone(getModelMatchPreferences(settings.grantAuthority())),
 	};
 	// A cold registry is checked again in the executor once models are loaded.

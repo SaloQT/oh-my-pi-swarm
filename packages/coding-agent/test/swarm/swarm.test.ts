@@ -3,7 +3,7 @@ import { type } from "@oh-my-pi/omptype";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Agent } from "@oh-my-pi/pi-agent-core";
+import { Agent, type AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import { AgentSession } from "../../src/session/agent-session";
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { createMockModel, registerMockApi, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
@@ -34,6 +34,7 @@ import { createPersistedSubagentReviverFactory } from "../../src/task/persisted-
 import { cfgTaskPerCallModel } from "../../src/task/settings";
 import { invalidModelSelectorReason } from "../../src/task/structured-subagent";
 import { createTools, type ToolSession } from "../../src/tools";
+import { executeBuiltinSlashCommand } from "../../src/slash-commands/builtin-registry";
 
 const cleanups: Array<() => Promise<void>> = [];
 let nextFixture = 0;
@@ -106,6 +107,7 @@ async function fixture(clock?: SchedulerClock, userAgents: AgentDefinition[] = [
 		modelRoles: { review: "mock/swarm-test", task: "mock/swarm-replacement" },
 	});
 	const journal = SessionManager.create(cwd, path.join(cwd, "sessions"));
+	vi.spyOn(settings, "getAgentDir").mockReturnValue(cwd);
 	journal.appendMessage({ role: "user", content: "Fork source: keep this fact", timestamp: Date.now() });
 	await journal.ensureOnDisk();
 	await journal.flush();
@@ -147,8 +149,8 @@ async function fixture(clock?: SchedulerClock, userAgents: AgentDefinition[] = [
 		getArtifactsDir: () => journal.getArtifactsDir(),
 		getSessionSpawns: () => "*",
 		getAgentId: () => "Main",
-		getActiveModel: () => model,
-		getActiveModelString: () => "mock/swarm-test",
+		getActiveModel: () => root.model,
+		getActiveModelString: () => root.model && `${root.model.provider}/${root.model.id}`,
 		agentRegistry: registry,
 		agentLifecycle: () => lifecycle,
 	};
@@ -197,6 +199,51 @@ function untilRuntime(runtime: SwarmRuntime, condition: () => boolean): Promise<
 }
 
 describe("native swarm control tool", () => {
+	it("opens the coordinator's catalog directly from /swarm models", async () => {
+		const f = await fixture();
+		const titles: string[] = [];
+		f.session.getToolContext = () =>
+			({
+				hasUI: true,
+				ui: {
+					select: async (title: string) => {
+						titles.push(title);
+						return "mock/swarm-test";
+					},
+				},
+			}) as unknown as AgentToolContext;
+		const mode = createInteractiveModeContext({ session: { getToolByName: () => f.tool } });
+		expect(await executeBuiltinSlashCommand("/swarm models", { ctx: mode })).toBe(true);
+		expect(titles).toHaveLength(3);
+		expect(f.model.calls).toHaveLength(0);
+	});
+	it("picks before launching, switches the real lead and routes the next reviewers without asking again", async () => {
+		const f = await fixture();
+		const choices = ["mock/swarm-replacement", "mock/swarm-test", "mock/swarm-replacement"];
+		let prompts = 0;
+		const context = { hasUI: true, ui: { select: async () => choices[prompts++] } } as unknown as AgentToolContext;
+		const request = { action: "add", name: "reviewer", brief: "Check the work", model: "mock/swarm-test" } as const;
+		const cancelled = { hasUI: true, ui: { select: async () => undefined } } as unknown as AgentToolContext;
+		await expect(f.tool.execute("cancel", request, undefined, undefined, cancelled)).rejects.toThrow("cancelled");
+		expect(f.root.model?.id).toBe("swarm-test");
+		const added = await f.tool.execute("review", request, undefined, undefined, context);
+		expect(added.details?.result?.members.find(m => m.name === "reviewer")).toMatchObject({
+			model: choices[2],
+			role: "reviewer",
+		});
+		expect(f.root.model?.id).toBe("swarm-replacement");
+		const work = await f.tool.execute(
+			"work",
+			{ action: "add", name: "builder", brief: "Build the change" },
+			undefined,
+			undefined,
+			context,
+		);
+		expect(work.details?.result?.members.find(m => m.name === "builder")?.model).toBe(choices[1]);
+		expect(prompts).toBe(3);
+		f.response.resolve({ content: ["Finished"] });
+	});
+
 	it("TaskTool add creates a working native session, kill tombstones it, and the name stays reserved", async () => {
 		const f = await fixture();
 		expect(cfgTaskPerCallModel.get(f.settings)).toBe("off");

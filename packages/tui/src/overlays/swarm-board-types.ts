@@ -13,7 +13,7 @@ export interface SwarmBoardPost {
 export interface SwarmBoardMember {
 	readonly name: string;
 	readonly agentId: string;
-	readonly role: "coordinator" | "worker" | "narrator" | "monitor";
+	readonly role: "coordinator" | "worker" | "reviewer" | "narrator" | "monitor";
 	readonly state: "working" | "waiting" | "stopped" | "killed";
 	readonly model: string;
 	readonly unread: number;

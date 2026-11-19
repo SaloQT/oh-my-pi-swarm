@@ -1,0 +1,73 @@
+#!/usr/bin/env python
+"""Git remote helper for the numeric personal fork. Keep the account handle out of network URLs."""
+from pathlib import Path
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "fork-update"))
+from publish import api, BRANCH, git
+
+REF = "refs/heads/" + BRANCH
+OBJECTS = "https://github.com/AMGerry/oh-my-pi.git"
+
+
+def reply(text=""):
+    print(text, flush=True)
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[2] != "1464000972":
+        raise ValueError("Unexpected repository ID")
+    commands = iter(sys.stdin)
+    for raw in commands:
+        cmd = raw.rstrip("\n")
+        if not cmd:
+            return
+        if cmd == "capabilities":
+            reply("fetch\npush\n")
+        elif cmd in ("list", "list for-push"):
+            head = api("git/ref/heads/" + BRANCH)["object"]["sha"]
+            reply(f"{head} {REF}\n@{REF} HEAD\n")
+        elif cmd.startswith("fetch "):
+            requests = [cmd, *take_batch(commands)]
+            for item in requests:
+                _, sha, ref = item.split()
+                if ref not in (REF, "HEAD") or len(sha) != 40 or any(c not in "0123456789abcdef" for c in sha):
+                    raise ValueError("Invalid fork fetch request")
+                subprocess.run(["git", "fetch", "--no-tags", "--no-write-fetch-head", OBJECTS, sha],
+                               check=True, stdout=sys.stderr, stdin=subprocess.DEVNULL)
+            reply()
+        elif cmd.startswith("push "):
+            requests = [cmd, *take_batch(commands)]
+            for item in requests:
+                src, dst = item.removeprefix("push ").rsplit(":", 1)
+                try:
+                    if dst != REF or not src or src.startswith(("+", "-")):
+                        raise ValueError("Only a fast-forward of the personal swarm branch is supported")
+                    head = api("git/ref/heads/" + BRANCH)["object"]["sha"]
+                    tip = git("rev-parse", "--verify", src + "^{commit}").decode().strip()
+                    subprocess.run(["git", "merge-base", "--is-ancestor", head, tip], check=True)
+                    for revision in git("rev-list", "--reverse", "--first-parent", head + ".." + tip).decode().split():
+                        # stdout is reserved for Git's remote-helper protocol.
+                        subprocess.run([sys.executable, "-I", str(Path(__file__).parent / "fork-update/publish.py"), revision],
+                                       check=True, stdout=sys.stderr)
+                    reply("ok " + dst)
+                except (ValueError, subprocess.CalledProcessError) as error:
+                    reply(f"error {dst} {error}")
+            reply()
+        elif cmd.startswith("option "):
+            reply("unsupported")
+        else:
+            raise ValueError("Unsupported Git remote helper command")
+
+
+def take_batch(commands):
+    for raw in commands:
+        line = raw.rstrip("\n")
+        if not line:
+            return
+        yield line
+
+
+if __name__ == "__main__":
+    main()

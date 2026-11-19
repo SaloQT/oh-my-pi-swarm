@@ -2,9 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- Interactive swarms ask which available models should lead, work and review before launching the first member. The fork's Windows build checks its own source branch for updates.
+
 ### Fixed
 
 - Bash returns normal command output when a call carries an incidental name. Set `service` to start a supervised service.
+- Restored the Windows PowerShell tool, classic thinking labels, compact blank rows in tool output, and cleanup of stale same-version native builds.
 
 ## [18.22.2] - 2026-11-18
 

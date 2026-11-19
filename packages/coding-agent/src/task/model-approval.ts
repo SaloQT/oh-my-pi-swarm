@@ -65,6 +65,8 @@ export interface PerCallModelGrants {
 	agentRemoved?: boolean;
 	/** The parent's model at spawn, or its live model on each cold-revival request, including any `@upstream` pin. */
 	parentModelPattern?: string;
+	/** Exact identities confirmed in the operator's model picker for this swarm. */
+	swarmModels?: readonly string[];
 	/** Spawn-time selector preferences; unrelated later model usage cannot change a grant. */
 	matchPreferences?: ModelMatchPreferences;
 }
@@ -155,6 +157,11 @@ function perCallAllowlists(settings: Settings): [operator: string[], live: strin
 
 function allowlistsAdmitIdentity(allowlists: string[][], identity: string): boolean {
 	return allowlists.every(allow => allowlistAdmitsIdentity(allow, identity));
+}
+
+export function swarmPickerAdmits(model: Model<Api>, settings: Settings): boolean {
+	const id = parentModelGrantPattern(model);
+	return id !== undefined && allowlistsAdmitIdentity(perCallAllowlists(settings), id);
 }
 
 /** A non-exact role value resolves by the same preferences for approval and advertisement. */
@@ -296,6 +303,7 @@ function computeGranted(
 	catalog: Model<Api>[],
 ): boolean {
 	if (!allowlistsAdmitIdentity(perCallAllowlists(grants.settings), target)) return false;
+	if (grants.swarmModels?.includes(target) && parentModelGrantPattern(model) === target) return true;
 	return perCallModelGrantPatterns(grants).some(pattern => {
 		// Full-catalog literals win even when unavailable, so :low and [1m] never broaden a grant.
 		const exact = exactIdentity(pattern, catalog);

@@ -2608,6 +2608,25 @@ mod tests {
 	}
 
 	#[tokio::test(flavor = "multi_thread")]
+	async fn dollar_anchors_at_the_end_of_the_line_text() {
+		// ripgrep: `-o`, `-r` and `--count-matches` match `$` before the line
+		// terminator, and `-r` keeps the terminator in its output.
+		let input = "foo.rs\nbar.py\n";
+		let (code, out, err) = run(&["-o", r"\.[a-z]+$", "-"], input).await;
+		assert_eq!(code, 0, "{err}");
+		assert_eq!(out, ".rs\n.py\n");
+		let (code, out, err) = run(&["-r", "X", "[a-z]+$", "-"], input).await;
+		assert_eq!(code, 0, "{err}");
+		assert_eq!(out, "foo.X\nbar.X\n");
+		let (code, out, err) = run(&["--count-matches", "s$", "-"], input).await;
+		assert_eq!(code, 0, "{err}");
+		assert_eq!(out, "1\n");
+		let (code, out, err) = run(&["--column", "rs$", "-"], input).await;
+		assert_eq!(code, 0, "{err}");
+		assert_eq!(out, "1:5:foo.rs\n");
+	}
+
+	#[tokio::test(flavor = "multi_thread")]
 	async fn compat_flags_are_accepted() {
 		// Defends: `--no-config`/`-j`/`--threads`/`--no-column` must not be
 		// clap parse errors.

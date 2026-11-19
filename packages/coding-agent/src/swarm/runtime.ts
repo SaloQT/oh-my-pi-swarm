@@ -40,9 +40,11 @@ import {
 } from "./context";
 import { createMemberWorkspace, removeMemberWorkspace, verifyMemberWorkspace } from "./workspaces";
 import { BoardStore, type CreateBoardOptions } from "./board-store";
+import { readSwarmModels } from "./model-choices";
 import { SwarmScheduler, type ScheduledTaskSnapshot, type SchedulerClock } from "./scheduler";
 import {
 	memberNameSchema,
+	isSwarmWorker,
 	SwarmRefusal,
 	type BoardPost,
 	type BoardReadOptions,
@@ -390,7 +392,7 @@ export class SwarmRuntime implements SwarmApi {
 						);
 			const channels = [...new Set(request.channels ?? inherited)];
 			if (
-				postingMember.role === "worker" &&
+				isSwarmWorker(postingMember.role) &&
 				channels[0] &&
 				channels[0] !== "main" &&
 				!postingMember.channels.includes(channels[0])
@@ -405,18 +407,24 @@ export class SwarmRuntime implements SwarmApi {
 			const coordinator = board.member("coordinator");
 			const coordinatorRef = this.registry.get(coordinator.agentId);
 			const coordinatorModel = coordinatorRef?.session?.model;
-			const model =
-				request.model ??
-				(coordinatorModel
-					? `${formatModelStringWithRouting(coordinatorModel)}${coordinatorRef.session?.thinkingLevel ? `:${coordinatorRef.session.thinkingLevel}` : ""}`
-					: coordinator.model);
 			const role =
 				request.role ??
 				(/^narrator(?:-\d+)?$/.test(request.name)
 					? "narrator"
 					: /^monitor(?:-\d+)?$/.test(request.name)
 						? "monitor"
-						: "worker");
+						: /^(reviewer|verifier)(-|$)/.test(request.name)
+							? "reviewer"
+							: "worker");
+			const choices =
+				coordinator.sessionFile && readSwarmModels(caller.agentDir, coordinator.sessionFile, actor.id)?.choices;
+			const selectedModel = choices ? choices[role === "reviewer" ? "reviewer" : "worker"] : undefined;
+			const model =
+				request.model ??
+				selectedModel ??
+				(coordinatorModel
+					? `${formatModelStringWithRouting(coordinatorModel)}${coordinatorRef.session?.thinkingLevel ? `:${coordinatorRef.session.thinkingLevel}` : ""}`
+					: coordinator.model);
 			let forkFrom: string | undefined;
 			if (request.fork) {
 				const source = board.member(request.fork);
@@ -467,6 +475,7 @@ export class SwarmRuntime implements SwarmApi {
 							name,
 							brief,
 							model,
+							selectedModel,
 							coordinatorModel: coordinatorModel
 								? formatModelStringWithRouting(coordinatorModel)
 								: coordinator.model,
@@ -533,7 +542,7 @@ export class SwarmRuntime implements SwarmApi {
 						cursor,
 						narrator: role === "narrator",
 						monitor: role === "monitor",
-						worker: role === "worker",
+						worker: isSwarmWorker(role),
 					});
 					try {
 						this.#activeLaunches.add(`${actor.id}:${launch.member.agentId}`);

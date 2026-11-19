@@ -631,12 +631,25 @@ export const BUILTIN_SESSION_SLASH_COMMANDS: ReadonlyArray<SlashCommandSpec> = [
 	{
 		name: "swarm",
 		icon: "agents",
-		description: "Open the live swarm board",
-		inlineHint: "[id or swarm:// URL]",
+		description: "Open the live swarm board or choose its models",
+		inlineHint: "[models | id | swarm:// URL]",
 		allowArgs: true,
-		handleTui: (command, runtime) => {
-			runtime.ctx.showSwarmBoard(command.args.trim() || undefined);
+		handleTui: async (command, runtime) => {
+			const target = command.args.trim();
 			clearSubmittedText(runtime);
+			if (target !== "models") {
+				runtime.ctx.showSwarmBoard(target || undefined);
+				return;
+			}
+			const tool = runtime.ctx.session.getToolByName("swarm");
+			if (!tool) return runtime.ctx.showWarning("The swarm tool is unavailable in this session.");
+			try {
+				const result = await tool.execute(crypto.randomUUID(), { action: "setup" });
+				if (result.isError) runtime.ctx.showWarning(result.details?.error ?? "Swarm model setup failed.");
+				else runtime.ctx.showStatus("Swarm model choices saved.");
+			} catch (error) {
+				runtime.ctx.showWarning(errorMessage(error));
+			}
 		},
 	},
 	{

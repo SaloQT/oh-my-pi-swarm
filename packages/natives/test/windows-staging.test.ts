@@ -24,7 +24,9 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import {
+	cleanupStaleEmbeddedBuilds,
 	cleanupStaleNativeVersions,
+	embeddedAddonDir,
 	getAddonFilenames,
 	initLoaderContext,
 	prepareNativeVersionDir,
@@ -197,6 +199,33 @@ describe("windows native addon staging", () => {
 			);
 		} finally {
 			await fs.rm(nativesDir, { recursive: true, force: true });
+		}
+	});
+
+	it("unpacks each embedded build into its own directory and reclaims other builds", async () => {
+		const versionedDir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-natives-builds-"));
+		const current = { hash: "0123456789abcdef" };
+		const other = path.join(versionedDir, "embedded-fedcba9876543210");
+		const recent = path.join(versionedDir, "embedded-1111111111111111");
+		try {
+			expect(embeddedAddonDir(versionedDir, current)).toBe(path.join(versionedDir, "embedded-0123456789abcdef"));
+			expect(embeddedAddonDir(versionedDir, {})).toBe(versionedDir);
+			expect(embeddedAddonDir(versionedDir, { hash: "../x" })).toBe(versionedDir);
+			for (const dir of [embeddedAddonDir(versionedDir, current), other, recent]) await fs.mkdir(dir);
+			await fs.utimes(other, new Date(0), new Date(0));
+			await fs.utimes(embeddedAddonDir(versionedDir, current), new Date(0), new Date(0));
+
+			const removed = cleanupStaleEmbeddedBuilds({
+				versionedDir,
+				keep: [embeddedAddonDir(versionedDir, current)],
+			});
+
+			expect(removed).toEqual([other]);
+			expect((await fs.readdir(versionedDir)).sort()).toEqual(
+				["embedded-0123456789abcdef", "embedded-1111111111111111"].sort(),
+			);
+		} finally {
+			await fs.rm(versionedDir, { recursive: true, force: true });
 		}
 	});
 });

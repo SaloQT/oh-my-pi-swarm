@@ -41,6 +41,7 @@ import {
 	type UpdateChannel,
 } from "./build-service";
 import { managedInstallName } from "./managed-install";
+import { FORK_REVISION, updateFork } from "./fork-update";
 import {
 	DEFAULT_NPM_REGISTRY,
 	loadNpmRegistryResolver,
@@ -2317,6 +2318,7 @@ async function runManagedUpdate(
  * fails, or when another update holds the install lock.
  */
 export async function runUpdateCommand(opts: UpdateOptions): Promise<UpdateOutcome> {
+	if (FORK_REVISION) return updateFork(opts);
 	const ompPath = resolveOmpPath();
 	const manager = ompPath ? await managedInstallName(ompPath) : undefined;
 	if (manager) {

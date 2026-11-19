@@ -49,6 +49,7 @@ import {
 	verifyInstalledVersion,
 } from "./update-cli";
 import { AUTO_UPDATE_WORKER_ARG } from "./worker-selectors";
+import { FORK_REVISION } from "./fork-update";
 
 /** Env var carrying the version the spawning launch's check offered. */
 const TARGET_ENV = "OMP_AUTO_UPDATE_TARGET";
@@ -167,6 +168,10 @@ export function describeAutoUpdate(state: AutoUpdateState): VersionUpdate | null
 				fraction: state.total ? (state.received ?? 0) / state.total : undefined,
 			};
 		case "done":
+			if (FORK_REVISION)
+				return /^[0-9a-f]{40}$/.test(version) && version !== FORK_REVISION
+					? { phase: "ready", version: version.slice(0, 12) }
+					: null;
 			return compareVersions(version, VERSION) > 0 ? { phase: "ready", version } : null;
 		case "failed":
 			return { phase: "failed", version };
@@ -325,6 +330,8 @@ async function settle(outcome: UpdateOutcome): Promise<StateUpdate> {
 		case "unsupported":
 			return { phase: "failed", error: outcome.reason };
 		case "installed": {
+			// The source installer verified the revision and smoke-tested the replacement before returning.
+			if (FORK_REVISION) return { phase: "done", version: outcome.version };
 			const { actual, path: launcher } = await verifyInstalledVersion(outcome.version);
 			if (actual !== undefined && compareVersions(actual, VERSION) > 0) return { phase: "done", version: actual };
 			return {

@@ -29,7 +29,7 @@ describe("swarm end to end: a scripted two-worker task", () => {
 				["coordinator", "coordinator"],
 				["worker-a", "worker"],
 				["worker-b", "worker"],
-				["verifier", "worker"],
+				["verifier", "reviewer"],
 			]);
 			for (const name of PARKED) {
 				expect(
