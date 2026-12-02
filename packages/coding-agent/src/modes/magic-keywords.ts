@@ -1,9 +1,11 @@
-import { prompt } from "@oh-my-pi/pi-utils";
+import { parseFrontmatter, prompt } from "@oh-my-pi/pi-utils";
 import chillaxNotice from "../prompts/system/chillax-notice.md" with { type: "text" };
 import jevifyNotice from "../prompts/system/jevify-notice.md" with { type: "text" };
 import orchestrateNotice from "../prompts/system/orchestrate-notice.md" with { type: "text" };
+import swarmNotice from "../prompts/system/swarm-notice.md" with { type: "text" };
 import ultrathinkNotice from "../prompts/system/ultrathink-notice.md" with { type: "text" };
 import workflowNotice from "../prompts/system/workflow-notice.md" with { type: "text" };
+import swarmSkill from "../skills/swarm/SKILL.md" with { type: "text" };
 
 /**
  * Magic keywords: standalone lowercase prose words in a user prompt that
@@ -80,6 +82,9 @@ export function renderWorkflowNotice({
 	return prompt.render(workflowNotice, { scoutAvailable, evalTools, py, js, freshAgents, perCallModel }).trim();
 }
 
+const orchestrationHue = [150, 280] as const;
+const swarmInstructions = parseFrontmatter(swarmSkill).body.trim();
+
 export const MAGIC_KEYWORDS = [
 	{
 		id: "ultrathink",
@@ -105,12 +110,21 @@ export const MAGIC_KEYWORDS = [
 	{
 		id: "orchestrate",
 		word: "orchestrate",
-		hue: [150, 280],
+		hue: orchestrationHue,
 		label: "Orchestrate Keyword",
 		description: "Let standalone orchestrate append its hidden multi-agent orchestration notice",
 		// The contract is entirely about `task` subagent dispatch.
 		requires: ["task"],
 		notice: renderOrchestrateNotice,
+	},
+	{
+		id: "swarm",
+		word: "swarm",
+		hue: orchestrationHue,
+		label: "Swarm Keyword",
+		description: "Let standalone swarm activate the native swarm coordinator for the turn",
+		requires: ["swarm"],
+		notice: () => prompt.render(swarmNotice, { instructions: swarmInstructions }).trim(),
 	},
 	{
 		id: "workflow",

@@ -22,13 +22,24 @@ const inputRow = (term: TestTerminal) => term.rows().find(line => line.includes(
 /** Truecolor foregrounds painted on the composer's input row. */
 const foregrounds = (term: TestTerminal) => [...inputRow(term).matchAll(/\x1b\[38;2;(\d+;\d+;\d+)m/g)].map(m => m[1]!);
 
-function glowing(settings: Settings, animate?: () => boolean): Composer {
-	const composer = new Composer({ text: "please ultrathink now" });
+function glowing(settings: Settings, animate?: () => boolean, word = "ultrathink"): Composer {
+	const composer = new Composer({ text: `please ${word} now` });
 	composer.addDecorator(magicKeywordDecorator(() => enabledMagicKeywords(settings), animate));
 	return composer;
 }
 
 describe("magic keyword glow", () => {
+	test("animates swarm in the composer and respects its own toggle", () =>
+		inTerminal(mount => {
+			const on = mount(glowing(Settings.isolated({}), undefined, "swarm"));
+			const before = foregrounds(on);
+			expect(new Set(before).size).toBeGreaterThan(4);
+			on.tick(450);
+			expect(foregrounds(on)).not.toEqual(before);
+			const off = mount(glowing(Settings.isolated({ "magicKeywords.swarm": false }), undefined, "swarm"));
+			expect(new Set(foregrounds(off)).size).toBeLessThanOrEqual(2);
+		}));
+
 	test("paints an enabled keyword with its gradient, moving on the terminal clock", () =>
 		inTerminal(mount => {
 			const term = mount(glowing(Settings.isolated({})));

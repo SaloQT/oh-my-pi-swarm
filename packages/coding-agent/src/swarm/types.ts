@@ -1,6 +1,6 @@
 import { type } from "@oh-my-pi/omptype";
 
-export const memberNameSchema = type("string").matching(/^[a-z][a-z0-9-]{0,39}$/);
+export const memberNameSchema = type(/^[a-z][a-z0-9-]{0,39}$/);
 export const sequenceSchema = type("number.integer >= 0");
 export const capabilitiesSchema = type({
 	channels: "boolean",

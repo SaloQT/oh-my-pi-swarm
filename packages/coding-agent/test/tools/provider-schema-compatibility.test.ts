@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { convertOpenAICodexResponsesTools } from "@oh-my-pi/pi-ai/providers/openai-codex-responses";
 import {
 	adaptSchemaForStrict,
 	normalizeSchemaForGoogle,
@@ -8,8 +9,18 @@ import {
 	validateSchemaCompatibility,
 	validateStrictSchemaEnforcement,
 } from "@oh-my-pi/pi-ai/utils/schema";
+import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
-import { createTools, HIDDEN_TOOLS, type ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import {
+	createTools,
+	HIDDEN_TOOLS,
+	SwarmPostTool,
+	SwarmReadTool,
+	SwarmScheduleTool,
+	SwarmTool,
+	SwarmWaitTool,
+	type ToolSession,
+} from "@oh-my-pi/pi-coding-agent/tools";
 import { createVibeTools } from "@oh-my-pi/pi-coding-agent/tools/vibe";
 import { toolSession } from "../helpers/ucodingagen7";
 
@@ -84,6 +95,26 @@ function formatCompatibilityIssues(
 }
 
 describe("builtin tool schemas provider compatibility", () => {
+	it("keeps all swarm tools callable on Codex in strict mode without unsupported intersections", () => {
+		const session = createTestSession();
+		const tools = [
+			new SwarmTool(session),
+			new SwarmPostTool(session),
+			new SwarmReadTool(session),
+			new SwarmWaitTool(session),
+			new SwarmScheduleTool(session),
+		];
+		const wire = convertOpenAICodexResponsesTools(
+			tools,
+			getBundledModel<"openai-codex-responses">("openai-codex", "gpt-6.2-sol"),
+		);
+		expect(wire.map(tool => tool.type === "function" && tool.strict)).toEqual([true, true, true, true, true]);
+		for (const tool of wire) {
+			if (tool.type !== "function") throw new Error("Expected a function tool");
+			expect(tool.parameters.type).toBe("object");
+			expect(JSON.stringify(tool.parameters).includes('"allOf":')).toBe(false);
+		}
+	});
 	it("keeps todo strict and marks task non-strict for free-form output schemas", async () => {
 		const tools = await builtinToolsPromise;
 		const task = tools.find(tool => tool.name === "task");

@@ -4,9 +4,13 @@
 
 ### Added
 
+- The standalone `swarm` keyword glows like `orchestrate` and activates the native swarm coordinator for the turn.
+
 - Interactive swarms ask which available models should lead, work and review before launching the first member. The fork's Windows build checks its own source branch for updates.
 
 ### Fixed
+
+- Codex accepts the native swarm tools when starting or resuming a swarm.
 
 - Avoided slow repository discovery when starting from home or temporary directories.
 - Bash returns normal command output when a call carries an incidental name. Set `service` to start a supervised service.

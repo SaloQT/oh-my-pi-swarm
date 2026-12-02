@@ -48,6 +48,19 @@ describe("AgentSession magic keyword settings", () => {
 	}
 	const noticeTypes = (messages: AgentMessage[]) =>
 		messages.flatMap(message => (message.role === "custom" ? [message.customType] : []));
+	it("loads the swarm coordinator instructions for standalone swarm requests with native swarm available", async () => {
+		const messages = await promptMessages("swarm the parser work", ["swarm"]);
+		expect(noticeTypes(messages)).toEqual(["swarm-notice"]);
+		const notice = messages.find(message => message.role === "custom" && message.customType === "swarm-notice");
+		expect(notice).toMatchObject({
+			content: expect.stringContaining("You are the swarm coordinator"),
+			display: false,
+			attribution: "user",
+		});
+		expect(noticeTypes(await promptMessages("swarm the parser work", ["task"]))).toEqual([]);
+		expect(noticeTypes(await promptMessages("Inspect `swarm` in the parser", ["swarm"]))).toEqual([]);
+	});
+
 	const noticeText = (messages: AgentMessage[], customType: string) =>
 		JSON.stringify(messages.flatMap(m => (m.role === "custom" && m.customType === customType ? [m.content] : [])));
 
