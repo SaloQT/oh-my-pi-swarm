@@ -47,6 +47,7 @@ import {
 import { AssistantMessageEventStream } from "../utils/event-stream";
 import type { RawHttpRequestDump } from "../utils/http-inspector";
 import { armPreResponseTimeout, getStreamFirstEventTimeoutMs, getStreamIdleTimeoutMs } from "../utils/idle-iterator";
+import { objectRootSchema } from "../utils/schema/normalize";
 import { toolWireSchema } from "../utils/schema/wire";
 import { invalidateAwsCredentialCache, resolveAwsCredentials } from "./aws-credentials";
 import { decodeEventStream } from "./aws-eventstream";
@@ -1538,7 +1539,9 @@ function convertToolSpec(tool: Tool): WireToolSpec {
 			// Descriptions may be pruned into the system prompt. Bedrock permits
 			// omission, but rejects an explicitly empty description (minLength: 1).
 			description: tool.description || undefined,
-			inputSchema: { json: toolWireSchema(tool) },
+			// Converse requires `inputSchema.json.type: "object"`; union-rooted tools
+			// (e.g. `swarm`, keyed on `action`) are merged into one object here.
+			inputSchema: { json: objectRootSchema(toolWireSchema(tool)) },
 		},
 	};
 }

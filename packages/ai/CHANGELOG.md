@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Bedrock no longer rejects requests that include a tool whose parameters are a union of objects, such as `swarm` (`inputSchema.json.type must be one of the following: object`); the union is merged into one object schema.
+
 ## [18.22.2] - 2026-11-18
 
 ### Added

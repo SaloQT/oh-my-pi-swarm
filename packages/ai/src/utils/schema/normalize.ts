@@ -740,6 +740,28 @@ function mergeObjectCombinerVariants(schema: JsonObject, combiner: SchemaCombine
 	return nextSchema;
 }
 
+/**
+ * Give a tool's parameter schema an object root, for APIs that require
+ * `type: "object"` there (Bedrock Converse rejects anything else with a 400).
+ * A root `anyOf`/`oneOf`/`allOf` of object branches, such as a discriminated
+ * union keyed on `action`, is merged into one object: properties are combined
+ * and alternatives keep only the fields every branch requires. Roots already
+ * typed as objects are returned unchanged.
+ */
+export function objectRootSchema(schema: JsonObject): JsonObject {
+	if (schema.type === "object") return schema;
+	let current = schema;
+	for (const combiner of SCHEMA_COMPOSITION_COMBINERS) {
+		if (Array.isArray(current[combiner])) current = mergeObjectCombinerVariants(current, combiner);
+	}
+	if (current.type === "object") return current;
+	return {
+		...current,
+		type: "object",
+		properties: isJsonObject(current.properties) ? current.properties : {},
+	};
+}
+
 function collapseMixedTypeCombinerVariants(schema: JsonObject, combiner: "anyOf" | "oneOf"): JsonObject {
 	const variantsRaw = schema[combiner];
 	if (!Array.isArray(variantsRaw) || variantsRaw.length === 0) {
