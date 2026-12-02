@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "bun:test";
 import { TOOL_INTERRUPT_ABORT_REASON } from "@oh-my-pi/pi-agent-core";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "../../src/tools/tool-errors";
 import { Settings } from "../../src/config/settings";
 import { waitSchema, type SwarmWaitResult } from "../../src/swarm/api";
 import { cfgSwarmWaitMaxMs } from "../../src/swarm/settings";

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "bun:test";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "../../src/tools/tool-errors";
 import { postSchema, type SwarmPostResult } from "../../src/swarm/api";
 import { SwarmPostTool } from "../../src/swarm/tools/swarm-post";
 import { ToolAbortError } from "../../src/tools/tool-errors";

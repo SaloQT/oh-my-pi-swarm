@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "bun:test";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "../../src/tools/tool-errors";
 import { readSchema, type SwarmReadResult } from "../../src/swarm/api";
 import { formatRoster } from "../../src/swarm/format";
 import { SwarmReadTool } from "../../src/swarm/tools/swarm-read";

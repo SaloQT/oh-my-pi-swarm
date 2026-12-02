@@ -7,7 +7,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { getAgentDir, setAgentDir } from "@oh-my-pi/pi-utils";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "../../src/tools/tool-errors";
 import * as logger from "@oh-my-pi/pi-utils/logger";
 import { Settings } from "../../src/config/settings";
 import { InternalUrlRouter, type ResolveContext, SwarmProtocolHandler } from "../../src/internal-urls";
@@ -93,7 +93,7 @@ function context(artifactsDir: string): ResolveContext {
 }
 
 async function read(url: string, artifactsDir: string): Promise<string> {
-	return (await router().resolve(url, context(artifactsDir))).content;
+	return String((await router().resolve(url, context(artifactsDir))).content);
 }
 
 /** A persisted board in `<root>/swarm` with the standard cast, a coordinator post to alice and alice's report. */
@@ -731,7 +731,7 @@ describe("boards of saved sessions", () => {
 		expect(resource.contentType).toBe("text/markdown");
 		expect(resource.content).toContain("# Swarm Saved team (saved-swarm)");
 		expect(resource.content).toContain("Access: read-only copy");
-		expect(headings(resource.content)).toHaveLength(1);
+		expect(headings(String(resource.content))).toHaveLength(1);
 		expect(resource.content).toContain("> Saved evidence");
 
 		const index = (await router().resolve("swarm://", { cwd: project })).content;
@@ -770,7 +770,7 @@ describe("boards of saved sessions", () => {
 
 		expect(await router().locate("swarm://saved-swarm", { cwd: project })).toBe(expected);
 		expect(fs.readFileSync(expected, "utf8")).toBe(
-			(await router().resolve("swarm://saved-swarm", { cwd: project })).content,
+			String((await router().resolve("swarm://saved-swarm", { cwd: project })).content),
 		);
 		expect(await router().locate("swarm://saved-swarm", { cwd: elsewhere })).toBe(expected);
 		expect(fs.readdirSync(dir).sort()).toEqual([...BOARD_FILES, "board.snapshot.md"].sort());

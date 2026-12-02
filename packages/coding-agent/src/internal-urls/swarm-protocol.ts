@@ -9,7 +9,7 @@
  * read-only. {@link SwarmProtocolHandler.locate} regenerates the board's `board.snapshot.md` and returns its path, so
  * renderers can hyperlink a swarm URL to a file that holds its current content.
  */
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "../tools/tool-errors";
 import { prompt } from "@oh-my-pi/pi-utils";
 import { isSettingsInitialized, settings } from "../config/settings";
 import swarmPromptDoc from "../prompts/internal-urls/swarm.md" with { type: "text" };

@@ -1,6 +1,6 @@
 import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
 import { prompt } from "@oh-my-pi/pi-utils";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import { ToolError } from "../../tools/tool-errors";
 import { formatModelStringWithRouting, resolveModelOverride } from "../../config/model-resolver";
 import description from "../../prompts/tools/swarm.md" with { type: "text" };
 import { AgentRegistry } from "../../registry/agent-registry";

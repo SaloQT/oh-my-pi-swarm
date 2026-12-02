@@ -5,7 +5,7 @@ import {
 	parseNarratorView,
 	parseSwarmPlan,
 	type SwarmPlan,
-} from "@oh-my-pi/pi-tui/overlays/swarm-view-model";
+} from "../modes/view-model/overlays/swarm-view-model";
 import { isEnoent, isEnotdir, pathIsWithin, peekFileSync, toError } from "@oh-my-pi/pi-utils";
 
 /** Default and ceiling for the bytes read from view.json and plan.json (narrator contract: under 64 KB). */

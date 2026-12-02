@@ -17,7 +17,7 @@ import { extractSessionInit, SessionManager } from "../../src/session/session-ma
 import { EventController } from "../../src/modes/controllers/event-controller";
 import { cfgTerminalShowProgress } from "../../src/modes/settings";
 import * as runStatus from "../../src/utils/run-status";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
+import { initTheme } from "../../src/ui/theme/service";
 import { createInteractiveModeContext } from "../helpers/interactive-mode-context";
 import { createToolFixture } from "./tool-fixture";
 import { SwarmRuntime } from "../../src/swarm/runtime";
@@ -594,8 +594,8 @@ describe("native swarm control tool", () => {
 			enableLsp: false,
 		});
 		const revive = await factory(ref);
-		expect(revive).toBeDefined();
-		const revived = await revive!(ref);
+		if (typeof revive !== "function") throw new Error(`Expected a reviver, got ${JSON.stringify(revive)}`);
+		const revived = await revive(ref);
 		try {
 			expect(revived.model?.id).toBe("swarm-test");
 			await revived.prompt("Continue the helper's work");
@@ -819,9 +819,16 @@ describe("native swarm control tool", () => {
 		const status = await f.tool.execute("status", { action: "status" });
 		const actor = { id: status.details!.result!.id, name: "coordinator", agentId: "Main" };
 		cfgTerminalShowProgress.set(f.settings, true);
+		let runActive = false;
 		const ctx = createInteractiveModeContext({
 			settings: f.settings,
-			session: { getAgentId: () => "Main", isStreaming: true },
+			session: {
+				getAgentId: () => "Main",
+				isStreaming: true,
+				get isRunActive() {
+					return runActive;
+				},
+			},
 		});
 		const report = vi.spyOn(runStatus, "setRunStatus").mockImplementation(() => {});
 		const controller = new EventController(ctx);
@@ -847,11 +854,11 @@ describe("native swarm control tool", () => {
 		});
 		await clock.advanceBy(60_000);
 		await started.promise;
+		runActive = true;
 		await controller.handleEvent({ type: "agent_start" });
 		expect(f.runtime.scheduler.isDaemon("Main")).toBe(true);
-		expect(ctx.ensureLoadingAnimation).not.toHaveBeenCalled();
-		expect(ctx.composer.setRunActive).toHaveBeenLastCalledWith(false);
-		expect(ctx.ui.terminal.setProgress).not.toHaveBeenCalledWith(true);
+		expect(ctx.working).toBeUndefined();
+		expect(ctx.setTerminalProgress).not.toHaveBeenCalledWith(true);
 		expect(report).toHaveBeenLastCalledWith({ state: "idle" });
 		await f.root.prompt("Now answer my direct question", {
 			streamingBehavior: "steer",
@@ -860,23 +867,20 @@ describe("native swarm control tool", () => {
 			expandPromptTemplates: false,
 		});
 		expect(f.runtime.scheduler.isDaemon("Main")).toBe(false);
-		expect(ctx.composer.setRunActive).toHaveBeenLastCalledWith(true);
-		expect(ctx.ensureLoadingAnimation).toHaveBeenCalled();
-		expect(ctx.ui.terminal.setProgress).toHaveBeenLastCalledWith(true);
+		expect(ctx.working).toBe("turn");
+		expect(ctx.setTerminalProgress).toHaveBeenLastCalledWith(true);
 		expect(report).toHaveBeenLastCalledWith({ state: "working" });
 		await f.runtime.schedule(actor, { action: "kill", id: scheduled.id! });
 		response.resolve({ content: ["Daemon finished"] });
 		await f.root.abort({ goalReason: "internal", deliverQueuedMessages: false });
 	});
 
-	it("clears native activity and the existing loader while a real board waiter is parked", async () => {
+	it("clears native activity and the working row while a real board waiter is parked", async () => {
 		initTheme();
 		await using f = await createToolFixture({ "terminal.showProgress": true });
-		const stopped = vi.fn();
 		const ctx = createInteractiveModeContext({
 			settings: f.settings,
-			session: { getAgentId: () => "Main", isStreaming: true },
-			loadingAnimation: { stop: stopped },
+			session: { getAgentId: () => "Main", isStreaming: true, isRunActive: true },
 		});
 		const report = vi.spyOn(runStatus, "setRunStatus").mockImplementation(() => {});
 		const controller = new EventController(ctx);
@@ -884,17 +888,16 @@ describe("native swarm control tool", () => {
 		const abort = new AbortController();
 		try {
 			await controller.handleEvent({ type: "agent_start" });
-			expect(ctx.composer.setRunActive).toHaveBeenLastCalledWith(true);
+			expect(ctx.working).toBe("turn");
 			const waiting = f.runtime.wait(f.actor, { since: f.board.head }, abort.signal);
 			await f.parked("coordinator", waiting);
-			expect(stopped).toHaveBeenCalledTimes(1);
-			expect(ctx.loadingAnimation).toBeUndefined();
-			expect(ctx.composer.setRunActive).toHaveBeenLastCalledWith(false);
-			expect(ctx.ui.terminal.setProgress).toHaveBeenLastCalledWith(false);
+			expect(ctx.working).toBeUndefined();
+			expect(ctx.setTerminalProgress).toHaveBeenLastCalledWith(false);
 			expect(report).toHaveBeenLastCalledWith({ state: "idle" });
 			abort.abort();
 			expect((await waiting).interrupted).toBe(true);
-			expect(ctx.composer.setRunActive).toHaveBeenLastCalledWith(true);
+			expect(ctx.working).toBe("turn");
+			expect(ctx.setTerminalProgress).toHaveBeenLastCalledWith(true);
 		} finally {
 			abort.abort();
 			controller.dispose();

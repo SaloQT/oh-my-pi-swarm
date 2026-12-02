@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import type { NarratorAction } from "@oh-my-pi/pi-tui/overlays/swarm-view-model";
+import type { NarratorAction } from "../modes/view-model/overlays/swarm-view-model";
 import { exportThemeStyles, webExportThemeVars } from "../export/html/web-palette";
 import type { SwarmBoardSource } from "../modes/swarm-board-runtime";
 import bridgeScript from "./custom-page-bridge.js.txt" with { type: "text" };

@@ -1,7 +1,7 @@
 import { type } from "@oh-my-pi/omptype";
 import type { AgentTool, AgentToolContext, AgentToolResult, AgentToolUpdateCallback } from "@oh-my-pi/pi-agent-core";
-import type { OutputMeta } from "@oh-my-pi/pi-tui/tools/output-meta";
-import { ToolError } from "@oh-my-pi/pi-tui/tools/tool-errors";
+import type { OutputMeta } from "./output-meta-format";
+import { ToolError } from "./tool-errors";
 import { prompt } from "@oh-my-pi/pi-utils";
 import * as fs from "node:fs";
 import { POWERSHELL_ARGS, resolvePowerShellHost } from "../exec/powershell";

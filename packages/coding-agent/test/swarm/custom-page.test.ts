@@ -9,7 +9,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { ReadableStreamReadResult } from "node:stream/web";
-import type { NarratorAction } from "@oh-my-pi/pi-tui/overlays/swarm-view-model";
+import type { NarratorAction } from "../../src/modes/view-model/overlays/swarm-view-model";
 import { SwarmBoardSource } from "../../src/modes/swarm-board-runtime";
 import { AgentLifecycleManager } from "../../src/registry/agent-lifecycle";
 import { AgentRegistry } from "../../src/registry/agent-registry";

@@ -3,10 +3,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { Agent } from "@oh-my-pi/pi-agent-core";
-import { Composer } from "@oh-my-pi/pi-tui/prompt/composer";
-import { initTheme } from "@oh-my-pi/pi-tui/theme";
 import { TempDir } from "@oh-my-pi/pi-utils";
-import { VirtualTerminal } from "../../../tui/test/virtual-terminal";
 import {
 	disableProvider,
 	getAllProvidersInfo,
@@ -38,8 +35,10 @@ import { cfgSwarmEnabled } from "../../src/swarm/settings";
 import { BUNDLED_SWARM_PROVIDER_ID, loadBundledSwarmSkills, SWARM_SKILL_NAMES } from "../../src/swarm/skills";
 import { buildSystemPrompt } from "../../src/system-prompt";
 import { createTools } from "../../src/tools";
+import { initTheme } from "../../src/ui/theme/service";
 import { EventBus } from "../../src/utils/event-bus";
 import { createInMemoryAuthStorage } from "../helpers/agent-session-setup";
+import { createModeTerminal } from "../helpers/mode-terminal";
 
 let directory: TempDir;
 let settings: Settings;
@@ -68,8 +67,6 @@ beforeEach(async () => {
 		enablePiProject: false,
 		enableAgentsUser: false,
 		enableAgentsProject: false,
-		enableCodexUser: false,
-		enableClaudeUser: false,
 		enableClaudeProject: false,
 	};
 });
@@ -179,7 +176,7 @@ describe("native swarm skills", () => {
 		const modelRegistry = new ModelRegistry(auth);
 		const model = modelRegistry.find("anthropic", "claude-sonnet-4-5");
 		if (!model) throw new Error("Test model must exist");
-		await initTheme(false);
+		initTheme();
 		vi.useFakeTimers();
 		const session = new AgentSession({
 			agent: new Agent({ initialState: { model, systemPrompt: ["Skill test"], tools: [], messages: [] } }),
@@ -189,8 +186,8 @@ describe("native swarm skills", () => {
 			skills,
 			skillsSettings: { enabled: true, enableSkillCommands: true },
 		});
-		const composer = new Composer({ terminal: new VirtualTerminal(80, 24) });
-		const mode = new InteractiveMode(session, "test", () => {}, undefined, undefined, new EventBus(), composer);
+		const { frame } = createModeTerminal({ columns: 80, rows: 24, settings });
+		const mode = new InteractiveMode(session, "test", () => {}, undefined, undefined, new EventBus(), frame);
 		try {
 			await mode.refreshSlashCommandState(directory.path(), []);
 			expect([...mode.skillCommands.keys()]).toEqual(["skill:swarm"]);

@@ -16,7 +16,7 @@ import { Agent } from "@oh-my-pi/pi-agent-core";
 import type { Context, Message, ToolResultMessage } from "@oh-my-pi/pi-ai";
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
 import { createMockModel, type MockModel, type MockResponse, registerMockApi } from "@oh-my-pi/pi-ai/providers/mock";
-import type { NarratorView } from "@oh-my-pi/pi-tui/overlays/swarm-view-model";
+import type { NarratorView } from "../../src/modes/view-model/overlays/swarm-view-model";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
 import { IrcBus } from "../../src/irc/bus";

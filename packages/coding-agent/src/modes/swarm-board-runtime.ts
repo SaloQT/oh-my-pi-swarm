@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { SwarmBoardState } from "@oh-my-pi/pi-tui/overlays/swarm-board-types";
-import { type NarratorAction, parseNarratorAction } from "@oh-my-pi/pi-tui/overlays/swarm-view-model";
-import * as logger from "@oh-my-pi/pi-utils/logger";
+import { logger } from "@oh-my-pi/pi-utils";
 import { SwarmRuntime } from "../swarm/runtime";
 import { getSwarmSurface, getSwarmSurfaceAt } from "../swarm/surface";
 import { SwarmViewStore } from "../swarm/view-store";
+import type { SwarmBoardState } from "./view-model/overlays/swarm-board-types";
+import { type NarratorAction, parseNarratorAction } from "./view-model/overlays/swarm-view-model";
 
 const WATCHED_FILES: Record<string, true> = {
 	"swarm.json": true,

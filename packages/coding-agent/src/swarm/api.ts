@@ -1,7 +1,7 @@
 import { type } from "@oh-my-pi/omptype";
 import type { Model } from "@oh-my-pi/pi-ai";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
-import type { IrcDeliveryReceipt } from "@oh-my-pi/pi-tui/tools/irc";
+import type { ConfiguredThinkingLevel } from "../utils/render-utils";
+import type { IrcDeliveryReceipt } from "../irc/irc-types";
 import type { PreparedSwarmMember, SwarmLaunchPlan, SwarmMemberContext } from "./context";
 import type { ScheduledTaskSnapshot } from "./scheduler";
 import {
