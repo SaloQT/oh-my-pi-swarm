@@ -160,6 +160,3 @@ export function getBundledAgentsMap(): Map<string, AgentDefinition> {
 export function clearBundledAgentsCache(): void {
 	bundledAgentsCache = null;
 }
-
-// Re-export for backward compatibility
-export const BUNDLED_AGENTS = loadBundledAgents;

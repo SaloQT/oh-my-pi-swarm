@@ -159,8 +159,6 @@ describe("bash internal URLs outside the embedded shell", () => {
 			queueServiceNotify: () => {},
 			localProtocolOptions,
 			settings: Settings.isolated({
-				"async.enabled": false,
-				"bash.autoBackground.enabled": false,
 				"bashInterceptor.enabled": false,
 			}),
 			getClientBridge: () => undefined,
@@ -209,7 +207,7 @@ describe("bash internal URLs outside the embedded shell", () => {
 		vi.spyOn(daemonClients, "daemonClient").mockResolvedValue(client);
 
 		const command = `SEED=local://data.txt uv run python local://serve.py --prompt "$(cat local://data.txt)" < local://data.txt; omp read local://data.txt:1-2`;
-		await new BashTool(session).execute("start-web", { command, service: "web" });
+		await new BashTool(session).execute("start-web", { command, name: "web" });
 		const args = started?.args ?? [];
 		expect(args.at(-1)).toBe(command);
 		expect(args.at(-2)).toBe("--");

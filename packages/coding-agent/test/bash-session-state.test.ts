@@ -18,7 +18,7 @@ let cwd: string;
 let manager: AsyncJobManager;
 
 beforeEach(() => {
-	tmp = TempDir.createSync("@omp-bash-session-state-");
+	tmp = TempDir.createSync("omp-bash-session-state-");
 	cwd = tmp.path();
 	manager = new AsyncJobManager({});
 });
@@ -30,6 +30,20 @@ afterEach(async () => {
 });
 
 const posixIt = it.skipIf(process.platform === "win32");
+
+/**
+ * A command that holds the session shell until {@link release} is called, so the overlap does not depend on how
+ * long the calls in between take.
+ */
+function heldCommand(prefix = ""): { command: string; release: () => Promise<void> } {
+	const gate = `${cwd}/release-held-call`;
+	return {
+		command: `${prefix}while [ ! -e '${gate}' ]; do sleep 0.02; done`,
+		release: async () => {
+			await Bun.write(gate, "");
+		},
+	};
+}
 
 function bashTool(settings: Record<string, unknown> = {}, overrides: Partial<ToolSession> = {}): BashTool {
 	const session: ToolSession = {
@@ -45,14 +59,14 @@ function bashTool(settings: Record<string, unknown> = {}, overrides: Partial<Too
 	return new BashTool(session);
 }
 
-async function run(tool: BashTool, command: string) {
-	const result = await tool.execute("bash-session-state", { command });
+async function run(tool: BashTool, command: string, timeout?: number) {
+	const result = await tool.execute("bash-session-state", { command, timeout });
 	const text = result.content.find(block => block.type === "text")?.text ?? "";
-	return { text, async: result.details?.async };
+	return { text, async: result.details?.async, jobs: result.details?.backgroundJobs };
 }
 
 it("uses the session's CDPATH and HOME for a leading cd", async () => {
-	const tool = bashTool({ "bash.autoBackground.enabled": false });
+	const tool = bashTool();
 	const base = path.join(cwd, "search");
 	const target = path.join(base, "target");
 	const home = path.join(cwd, "home");
@@ -64,20 +78,23 @@ it("uses the session's CDPATH and HOME for a leading cd", async () => {
 	expect((await run(tool, "cd ~ && pwd")).text).toContain(home);
 });
 
-it.each([
-	{ managed: false, settings: { "bash.autoBackground.enabled": false } },
-	{ managed: true, settings: { "bash.autoBackground.enabled": true } },
-])("does not stream or return a run trace when visualization is disabled (managed: $managed)", async ({ settings }) => {
-	const tool = bashTool({ ...settings, "display.shellVisualization": false });
-	const traces: unknown[] = [];
-	const result = await tool.execute("trace-disabled", { command: "printf 'plain output\\n'" }, undefined, update =>
-		traces.push(update.details?.trace),
-	);
-	expect(traces.length).toBeGreaterThan(0);
-	expect(traces.filter(Boolean)).toEqual([]);
-	expect(result.details?.trace).toBeUndefined();
-	expect(result.content.find(block => block.type === "text")?.text).toContain("plain output");
-});
+it.each([false, true])(
+	"does not stream or return a run trace when visualization is disabled (managed: %s)",
+	async managed => {
+		const tool = bashTool(
+			{ "display.shellVisualization": false },
+			{ asyncJobManager: managed ? manager : undefined },
+		);
+		const traces: unknown[] = [];
+		const result = await tool.execute("trace-disabled", { command: "printf 'plain output\\n'" }, undefined, update =>
+			traces.push(update.details?.trace),
+		);
+		expect(traces.length).toBeGreaterThan(0);
+		expect(traces.filter(Boolean)).toEqual([]);
+		expect(result.details?.trace).toBeUndefined();
+		expect(result.content.find(block => block.type === "text")?.text).toContain("plain output");
+	},
+);
 
 posixIt("keeps variables and functions set by one call for the next call", async () => {
 	const tool = bashTool();
@@ -95,9 +112,12 @@ posixIt("keeps state and options after a call that exits non-zero", async () => 
 posixIt(
 	"carries what calls overlapping a backgrounded one set back into the session shell",
 	async () => {
-		const tool = bashTool({ "bash.autoBackground.thresholdMs": 100 });
+		// Only the held call backgrounds after a short wait; the rest run under the default threshold, far
+		// beyond the test's own budget, so load never backgrounds them.
+		const tool = bashTool();
 		await run(tool, "PI_STATE_VAR=kept; PI_BOTH_VAR=before");
-		expect((await run(tool, "PI_BOTH_VAR=owner; sleep 2")).async?.state).toBe("running");
+		const held = heldCommand("PI_BOTH_VAR=owner; ");
+		expect((await run(tool, held.command, 1.25)).async?.state).toBe("running");
 
 		const overlapping = await run(
 			tool,
@@ -107,6 +127,7 @@ posixIt(
 		// The next overlapping call sees it before the backgrounded one ends.
 		expect((await run(tool, 'printf "%s:" "$PI_STATE_VAR"; pi_fork_fn')).text).toBe("carried:fn");
 
+		await held.release();
 		await manager.waitForAll();
 		// The backgrounded call ended last, so its own state lands and it keeps the name both set.
 		expect((await run(tool, 'printf "%s %s:" "$PI_STATE_VAR" "$PI_BOTH_VAR"; pi_fork_fn')).text).toBe(
@@ -117,19 +138,22 @@ posixIt(
 );
 
 posixIt(
-	"keeps background jobs an overlapping call starts alive and says they stay in its copy",
+	"keeps an overlapping call’s background job alive and independently addressable",
 	async () => {
-		const tool = bashTool({ "bash.autoBackground.thresholdMs": 100 });
-		expect((await run(tool, "sleep 2")).async?.state).toBe("running");
+		const held = heldCommand();
+		expect((await run(bashTool(), held.command, 1.25)).async?.state).toBe("running");
 
-		const overlapping = await run(tool, "/bin/sleep 30 & printf %s $!");
-		expect(overlapping.text).toContain("[jobs invisible to later calls]");
+		const overlapping = await run(bashTool(), "/bin/sleep 30 & printf %s $!");
+		const job = overlapping.jobs?.[0];
+		if (!job) throw new Error("expected a job from the fork");
+		expect(overlapping.text).toContain(`proc://${job.id}`);
 		const pid = Number.parseInt(overlapping.text, 10);
 		try {
 			Bun.gc(true);
 			expect(() => process.kill(pid, 0)).not.toThrow();
 		} finally {
-			process.kill(pid, "SIGKILL");
+			manager.cancel(job.id);
+			await held.release();
 		}
 		await manager.waitForAll();
 	},

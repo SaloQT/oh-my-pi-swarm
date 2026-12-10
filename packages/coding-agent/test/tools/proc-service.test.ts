@@ -12,6 +12,8 @@ import { AgentRegistry } from "../../src/registry/agent-registry";
 import { SessionManager } from "../../src/session/session-manager";
 import * as daemonClient from "../../src/daemon/client";
 import type { DaemonClient, DaemonOp, UnitRef } from "../../src/daemon/protocol";
+import { adoptService } from "../../src/launch/services";
+import { cfgLaunchOwnerNotifications } from "../../src/tools/settings";
 import { BashTool, type BashToolInput } from "../../src/tools/bash";
 import { WriteTool } from "../../src/tools/write";
 import { sharedBrowserDaemonName } from "../../src/tools/browser/shared-daemon";
@@ -72,11 +74,7 @@ async function rejectionMessage(promise: Promise<unknown>): Promise<string> {
 	throw new Error("Expected the promise to reject");
 }
 
-function toolSession(
-	cwd = process.cwd(),
-	manager?: AsyncJobManager,
-	options: { launch?: boolean; async?: boolean } = {},
-): ToolSession {
+function toolSession(cwd = process.cwd(), manager?: AsyncJobManager, options: { launch?: boolean } = {}): ToolSession {
 	return {
 		cwd,
 		hasUI: false,
@@ -86,9 +84,6 @@ function toolSession(
 		asyncJobManager: manager,
 		settings: Settings.isolated({
 			"launch.enabled": options.launch ?? true,
-			"async.enabled": options.async ?? false,
-			"bash.autoBackground.enabled": false,
-			"bash.autoBackground.thresholdMs": 60_000,
 			"bashInterceptor.enabled": false,
 			"worktree.clone": false,
 			shellPath: SERVICE_SHELL,
@@ -582,7 +577,7 @@ describe("bash services via proc://", () => {
 		try {
 			const result = await new BashTool(toolSession()).execute("service", {
 				command: "printf 'READY\\n'; sleep 0.3; printf ' READY \\n'; sleep 30",
-				service: "port0-service",
+				name: "port0-service",
 				ready: { log: " READY ", port: 0, host: "", timeout: 5 },
 				pty: false,
 			});
@@ -607,27 +602,24 @@ describe("bash services via proc://", () => {
 		try {
 			const started = await bash.execute("ignored", {
 				command: "sleep 30",
-				service: "svc-ignored",
+				name: "svc-ignored",
 				ready: { log: "READY", port: 0, host: "", timeout: 5 },
 				timeout: 1,
-				async: true,
 			});
 			expect(started.details?.service).toMatchObject({ name: "svc-ignored", ready: true });
 			const startedText = started.content[0]?.type === "text" ? started.content[0].text : "";
 			expect(startedText).toContain("[timeout ignored: use ready.timeout]");
-			expect(startedText).toContain("[async ignored: services start async]");
-			// Placeholder fields name no readiness condition, so async/timeout ask for a finite command.
+			// Placeholder fields name no readiness condition, so a timeout asks for a finite command.
 			expect(
 				await rejectionMessage(
 					bash.execute("invalid", {
 						command: "sleep 30",
-						service: "svc-bad",
+						name: "svc-bad",
 						ready: { log: "", port: 0, host: "", timeout: 30 },
 						timeout: 1,
-						async: true,
 					}),
 				),
-			).toContain("takes no async or timeout");
+			).toContain("takes no command timeout");
 		} finally {
 			spy.mockRestore();
 		}
@@ -650,7 +642,7 @@ describe("bash services via proc://", () => {
 				await rejectionMessage(
 					bash.execute(
 						"launch-failure",
-						{ command: "sleep 600", service: "launch-failure", ready: { log: "never-printed", timeout: 300 } },
+						{ command: "sleep 600", name: "launch-failure", ready: { log: "never-printed", timeout: 300 } },
 						undefined,
 						undefined,
 						steeringContext(steering.signal),
@@ -661,7 +653,7 @@ describe("bash services via proc://", () => {
 				await rejectionMessage(
 					bash.execute(
 						"bad-regex",
-						{ command: "true", service: "bad-regex", ready: { log: "(", timeout: 300 } },
+						{ command: "true", name: "bad-regex", ready: { log: "(", timeout: 300 } },
 						undefined,
 						undefined,
 						steeringContext(steering.signal),
@@ -693,7 +685,7 @@ describe("bash services via proc://", () => {
 		try {
 			const pending = new BashTool(toolSession()).execute(
 				"ready-service",
-				{ command: "printf 'READY\n'", service: "ready-service", ready: { log: "READY", timeout: 300 } },
+				{ command: "printf 'READY\n'", name: "ready-service", ready: { log: "READY", timeout: 300 } },
 				undefined,
 				undefined,
 				steeringContext(steering.signal),
@@ -725,25 +717,21 @@ describe("bash services via proc://", () => {
 		{ label: "timeout only", ready: { timeout: 30 }, ignored: false },
 		{ label: "host only", ready: { host: "127.0.0.1" }, ignored: false },
 		{ label: "log condition", ready: { log: "READY", port: 0, timeout: 30 }, ignored: true },
-		{ label: "port condition", service: "", ready: { log: "", port: 1, host: "", timeout: 1 }, ignored: true },
-	])(
-		"runs plain commands with $label and only warns for readiness conditions",
-		async ({ service, ready, ignored }) => {
-			const bash = new BashTool(toolSession());
-			const result = await bash.execute("plain", {
-				command: "printf 'PLAIN\\n'",
-				timeout: 10,
-				pty: false,
-				async: false,
-				service,
-				ready,
-			});
-			const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("");
-			expect(result.details?.service).toBeUndefined();
-			expect(text).toContain("PLAIN\n");
-			expect(text.includes("[ready ignored:")).toBe(ignored);
-		},
-	);
+		{ label: "port condition", name: "", ready: { log: "", port: 1, host: "", timeout: 1 }, ignored: true },
+	])("runs plain commands with $label and only warns for readiness conditions", async ({ name, ready, ignored }) => {
+		const bash = new BashTool(toolSession());
+		const result = await bash.execute("plain", {
+			command: "printf 'PLAIN\\n'",
+			timeout: 10,
+			pty: false,
+			name,
+			ready,
+		});
+		const text = result.content.map(part => (part.type === "text" ? part.text : "")).join("");
+		expect(result.details?.service).toBeUndefined();
+		expect(text).toContain("PLAIN\n");
+		expect(text.includes("[ready ignored:")).toBe(ignored);
+	});
 
 	it("returns the directory listing when a plain command carries an incidental service name", async () => {
 		using temp = TempDir.createSync("@omp-bash-incidental-name-");
@@ -754,11 +742,88 @@ describe("bash services via proc://", () => {
 			type: "toolCall",
 			id: "plain-listing",
 			name: "bash",
-			arguments: { command: "ls -la", name: "root", ready: null, pty: false, async: false, timeout: 30 },
+			arguments: { command: "ls -la", service: "root", ready: null, pty: false, timeout: 30 },
 		});
 		const result = await bash.execute("plain-listing", args as unknown as BashToolInput);
 		expect(result.details?.service).toBeUndefined();
 		expect(result.content[0]?.type === "text" ? result.content[0].text : "").toContain("expected-listing.txt");
+	});
+
+	it("retakes the lease of a service adopted without an owner after a daemon reconnect, still without an owner", async () => {
+		// `launch.ownerNotifications: false`: no owner events track the unit, yet its lease must survive a reconnect.
+		const adopted = serviceUnit("quiet-service", { owner: undefined, pids: [4321] });
+		let reconnect: (() => void) | undefined;
+		const open = vi.fn(async (_request: { key: string; owner?: string }) => ({
+			unit: adopted,
+			lease: "lease-2",
+			created: false,
+		}));
+		const client = {
+			...stubClient(async operation => {
+				if (operation.op === "open") return { unit: adopted, lease: "lease-1", created: true };
+				throw new Error(`Unexpected daemon op ${operation.op}`);
+			}),
+			onReconnect: (sink: () => void) => {
+				reconnect = sink;
+				return () => {};
+			},
+			open,
+		} as unknown as DaemonClient;
+		const spy = vi.spyOn(daemonClient, "daemonClient").mockResolvedValue(client);
+		try {
+			const session = toolSession();
+			cfgLaunchOwnerNotifications.set(session.settings, false);
+			await adoptService(session, "quiet-service", 4321);
+			reconnect?.();
+			await open.mock.results[0]?.value;
+			expect(open).toHaveBeenCalledTimes(1);
+			const retake = open.mock.calls[0]?.[0];
+			expect(retake?.key).toBe("quiet-service");
+			expect(retake?.owner).toBeUndefined();
+		} finally {
+			spy.mockRestore();
+		}
+	});
+
+	it("gives back a retaken lease when the name now holds another ownerless service", async () => {
+		const adopted = serviceUnit("quiet-service", { owner: undefined, pids: [4321] });
+		const replacement = { ...adopted, id: "replacement-id" };
+		let reconnect: (() => void) | undefined;
+		const open = vi.fn(async (_request: { key: string; owner?: string }) => ({
+			unit: replacement,
+			lease: "lease-2",
+			created: false,
+		}));
+		const released: string[] = [];
+		const client = {
+			...stubClient(async operation => {
+				if (operation.op === "open") return { unit: adopted, lease: "lease-1", created: true };
+				if (operation.op === "release") {
+					released.push(operation.lease);
+					return {};
+				}
+				throw new Error(`Unexpected daemon op ${operation.op}`);
+			}),
+			onReconnect: (sink: () => void) => {
+				reconnect = sink;
+				return () => {};
+			},
+			open,
+		} as unknown as DaemonClient;
+		const spy = vi.spyOn(daemonClient, "daemonClient").mockResolvedValue(client);
+		try {
+			const session = toolSession();
+			cfgLaunchOwnerNotifications.set(session.settings, false);
+			await adoptService(session, "quiet-service", 4321);
+			reconnect?.();
+			await open.mock.results[0]?.value;
+			expect(released).toEqual(["lease-2"]);
+			// The key is forgotten: a second reconnect does not retake it.
+			reconnect?.();
+			expect(open).toHaveBeenCalledTimes(1);
+		} finally {
+			spy.mockRestore();
+		}
 	});
 
 	it("refuses to detach the project-shared browser, which the daemon would relaunch on an unprepared profile", async () => {

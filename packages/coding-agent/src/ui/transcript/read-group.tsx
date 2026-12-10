@@ -3,12 +3,14 @@
  * A run of consecutive `read` calls shown as one transcript block.
  *
  * One file reads `Read src/a.ts:1-20`; several read `Read (N)` (natively
- * `Read N files`) over one row per file. Reads of one file in one request
+ * `Read a.ts, b.rs`) over one row per file. Reads of one file in one request
  * share a row with their selectors merged (`src/a.ts:1-20,40-50`); a row's
  * status is its worst read's (error over warning over pending). A request's
  * usage hangs under the last row its reads land on. With content previews on,
  * each read with content shows it (numbered code or rendered Markdown,
- * clamped while folded) instead of a row.
+ * clamped while folded) instead of a row. A read that returned a picture
+ * previews it on hover from its row (one file: its head), as the read gallery
+ * does, so it still previews when the gallery folded away with the work.
  *
  * Extension presenters may draw a read as a compact row of its own or hide
  * it, and `display.toolActivity: concise` draws each read as its concise
@@ -26,14 +28,17 @@ import * as path from "node:path";
 import { type Accessor, computed, type JSXNode, type Signal, signal } from "@oh-my-pi/pi-tui";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
 import { formatCount, formatDuration, formatNumber, isRecord, isUrlLikePath, sanitizeText } from "@oh-my-pi/pi-utils";
-import type { TspCardStatus, TspSpan, TspText, TspTone } from "@oh-my-pi/pi-wire";
+import type { TspCardStatus, TspPropNode, TspSpan, TspText, TspTone } from "@oh-my-pi/pi-wire";
 import { splitUrlScheme } from "../../internal-urls/url-scheme";
+import type { SecretObfuscator } from "../../secrets/obfuscator";
 import type { ReadToolDetails } from "../../tools/details/read";
 import { shortenPath } from "../../utils/render-utils";
-import { fileHref } from "../tools/file-common";
+import { fileHref, fileNames } from "../tools/file-common";
 import { ContentCode, firstSelectorLine, readLinkPath, splitTarget } from "../tools/read";
 import { summarizeSwarmRead } from "../tools/swarm";
 import { presenterRows } from "./figures/presented-block";
+import { readPeek } from "./messages/read-gallery";
+import { providerDisplayData } from "./provider-text";
 import type { HubRecentLine } from "../styles/pickers/agent-hub";
 import { type CompactRow, conciseActivityLine, type ToolPresentation } from "./tool-block";
 
@@ -396,6 +401,7 @@ export interface ReadGroupOptions {
 	readonly toolName?: ReadGroupToolName;
 	/** Show each read's content under the group. */
 	readonly showContentPreview?: boolean;
+	readonly obfuscator?: () => SecretObfuscator | undefined;
 }
 
 /** A read run's state: its reads, their usage, expansion, visibility and presenters. */
@@ -404,6 +410,7 @@ export class ReadGroup {
 	/** The group's title (`Read`, `Swarm read`). */
 	readonly title: string;
 	readonly showContentPreview: boolean;
+	readonly #obfuscator: ReadGroupOptions["obfuscator"];
 	readonly #entries: Signal<readonly ReadEntry[]> = signal<readonly ReadEntry[]>([]);
 	/** Usage rows by anchor read id. */
 	readonly #usage: Signal<ReadonlyMap<string, ReadUsageRow>> = signal<ReadonlyMap<string, ReadUsageRow>>(new Map());
@@ -420,6 +427,7 @@ export class ReadGroup {
 		this.toolName = options.toolName ?? "read";
 		this.title = this.toolName === "swarm_read" ? "Swarm read" : "Read";
 		this.showContentPreview = options.showContentPreview ?? false;
+		this.#obfuscator = options.obfuscator;
 	}
 
 	/** Board reads (`swarm_read`): labelled rows, no files. */
@@ -452,24 +460,21 @@ export class ReadGroup {
 
 	/** A read's args streamed in (adds the read when new, made at `timestamp`, default now). */
 	updateArgs(args: unknown, id: string, timestamp?: number): void {
-		const existing = this.#entries().find(entry => entry.id === id);
 		const record = isRecord(args) ? args : {};
-		const raw = this.board
-			? ""
-			: typeof record.file_path === "string"
-				? record.file_path
-				: typeof record.path === "string"
-					? record.path
-					: "";
+		const shown = providerDisplayData(record, this.#obfuscator?.());
+		const raw =
+			typeof shown.file_path === "string" ? shown.file_path : typeof shown.path === "string" ? shown.path : "";
+		const pathChanged = shown.file_path !== record.file_path || shown.path !== record.path;
+		const existing = this.#entries().find(entry => entry.id === id);
 		const fields = this.board
 			? // A board read's row is its label: path arguments name no file here.
 				{ path: summarizeSwarmRead(args, storedResult(existing?.result)).label, raw: false, args }
 			: {
 					path: sanitizeText(raw),
 					raw: record.raw === true,
-					args,
+					args: shown,
 					// The file, not its selector: `/abs/a.ts:5-9` links `/abs/a.ts` (at line 5).
-					...(path.isAbsolute(raw) ? { linkPath: splitTarget(raw).path } : {}),
+					...(!pathChanged && path.isAbsolute(raw) ? { linkPath: splitTarget(raw).path } : {}),
 				};
 		if (existing) {
 			this.#update(id, entry => {
@@ -523,7 +528,11 @@ export class ReadGroup {
 			});
 			return;
 		}
-		const details = result.details as ReadToolDetails | undefined;
+		const obfuscator = this.#obfuscator?.();
+		const shown = providerDisplayData(result, obfuscator);
+		const details = shown.details as ReadToolDetails | undefined;
+		const realLink = readLinkPath(result.details as ReadToolDetails | undefined);
+		const displayLink = readLinkPath(details);
 		const suffix =
 			typeof details?.suffixResolution?.from === "string" && typeof details.suffixResolution.to === "string"
 				? details.suffixResolution
@@ -542,10 +551,10 @@ export class ReadGroup {
 			: [];
 		const conflicts =
 			typeof details?.conflictCount === "number" && details.conflictCount > 0 ? details.conflictCount : undefined;
-		const text = result.content.find(block => block.type === "text")?.text;
+		const text = shown.content.find(block => block.type === "text")?.text;
 		const display = details?.displayContent;
 		this.#update(id, entry => {
-			const link = readLinkPath(details) ?? entry.linkPath;
+			const link = (realLink === displayLink ? displayLink : undefined) ?? entry.linkPath;
 			let shownPath = entry.path;
 			if (suffix) {
 				const sel = splitTarget(entry.path).sel;
@@ -571,9 +580,9 @@ export class ReadGroup {
 				...(conflicts ? { conflictCount: conflicts } : {}),
 				status: result.isError ? "error" : suffix ? "warning" : "success",
 				result: {
-					content: result.content,
-					details: result.details,
-					...(result.isError ? { isError: true } : {}),
+					content: shown.content,
+					details: shown.details,
+					...(shown.isError ? { isError: true } : {}),
 				},
 				...(details?.contentType ? { contentType: details.contentType } : {}),
 				...(hasContent
@@ -877,7 +886,7 @@ function FileRow(props: { readonly row: SummaryRow }): JSXNode {
 				? [{ s: "muted", t: `corrected from ${shortenPath(corrected)}` }]
 				: undefined;
 	return (
-		<row key={row.targetPath} role="omp.tool.file" tone={tone}>
+		<row key={row.targetPath} role="omp.tool.file" tone={tone} hovercard={rowPeek(row)}>
 			<icon name={status === "error" ? "x-circle" : filePath.endsWith("/") ? "folder" : "file"} tone={tone} />
 			<text spans={spans} lines={1} truncate="middle" shrink={1} title={error ?? filePath} />
 			{conflicts ? <badge text={`${conflicts} conflict${conflicts === 1 ? "" : "s"}`} /> : undefined}
@@ -893,6 +902,14 @@ function BoardRow(props: { readonly row: SummaryRow }): JSXNode {
 	const spans: TspSpan[] = [{ s: status === "error" ? "error" : "toolOutput", t: row.targetPath || "…" }];
 	if (status === "error") spans.push({ s: "muted", t: ` — ${rowError(row)}` });
 	return <text key={row.targetPath} role="omp.tool.swarm_read.row" spans={spans} wrap="word" />;
+}
+/** The peek of the first picture a row's reads returned ({@link readPeek}): it shows on hover, as in the gallery. */
+function rowPeek(row: SummaryRow): TspPropNode | undefined {
+	for (const { entry } of row.targets) {
+		const card = entry.result && !entry.result.isError ? readPeek(entry.result) : undefined;
+		if (card) return card;
+	}
+	return undefined;
 }
 
 function UsageText(props: { readonly usage: ReadUsageRow; readonly nodeKey: string }): JSXNode {
@@ -962,7 +979,7 @@ interface GroupNodeProps {
 
 /**
  * The reads as one inline `tool`: one file heads `Read path:13-36` (a
- * failure's message after it); several `Read N files` over a row per file
+ * failure's message after it); several `Read a.ts, b.rs` over a row per file
  * and a section per previewed read.
  */
 function GroupNode(props: GroupNodeProps): JSXNode {
@@ -978,6 +995,7 @@ function GroupNode(props: GroupNodeProps): JSXNode {
 		href?: string;
 		meta?: TspText[];
 		badges?: { text: string; tone: TspTone }[];
+		peek?: TspPropNode;
 	};
 	if (rows.length <= 1) {
 		const row = rows[0];
@@ -989,10 +1007,12 @@ function GroupNode(props: GroupNodeProps): JSXNode {
 			const corrected = rowCorrectedFrom(row);
 			const conflicts = rowConflicts(row);
 			const href = fileHref(rowLink(row)) ?? urlHref(split.path);
+			const peek = rowPeek(row);
 			head = {
 				target: filePath ? `${filePath}${split.sel ? `:${split.sel}` : ""}` : "…",
 				targetKind: "path",
 				...(href ? { href } : {}),
+				...(peek ? { peek } : {}),
 				...(corrected ? { meta: [`corrected from ${shortenPath(corrected)}`] } : {}),
 				...(conflicts
 					? {
@@ -1024,7 +1044,12 @@ function GroupNode(props: GroupNodeProps): JSXNode {
 			body.push(<UsageText usage={usage} nodeKey={`u${i}`} />);
 		});
 	} else {
-		head = { target: formatCount(group.board ? "read" : "file", rows.length), targetKind: "text" };
+		head = {
+			target: group.board
+				? formatCount("read", rows.length)
+				: fileNames(rows.map(row => shortenPath(rowSplit(row).path))),
+			targetKind: "text",
+		};
 		const listed = group.rows(entries.filter(entry => !previews.includes(entry)));
 		const usage = group.usageFor(listed);
 		listed.forEach((row, index) => {
@@ -1070,6 +1095,7 @@ function GroupNode(props: GroupNodeProps): JSXNode {
 				target={compact.label ?? head.target}
 				targetKind={compact.label !== undefined ? "text" : head.targetKind}
 				href={compact.label !== undefined ? undefined : head.href}
+				hovercard={compact.label !== undefined ? undefined : head.peek}
 				meta={head.meta}
 				badges={head.badges}
 				preview={compactRows.length > 0 ? { lines: compactRows.length } : "none"}
@@ -1097,6 +1123,7 @@ function GroupNode(props: GroupNodeProps): JSXNode {
 			target={head.target}
 			targetKind={head.targetKind}
 			href={head.href}
+			hovercard={head.peek}
 			meta={head.meta}
 			badges={head.badges}
 			tone={status === "error" ? "error" : undefined}

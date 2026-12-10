@@ -500,17 +500,26 @@ impl File for StdFile {
 
 /// Engine path → host path (UTF-8 required on Windows). A URL path
 /// ([`crate::bash::fs::url_root_len`]) names no host file: `NotFound`, rather
-/// than a lookup relative to the process's working directory. On Windows,
-/// `/dev/null` is the null device `NUL` (else `\dev\null` on the current
-/// drive, which does not exist).
+/// than a lookup relative to the process's working directory. On Windows a
+/// POSIX alias (`/dev/null`, `/tmp`, Git's `/usr/bin`) is the file it names
+/// ([`omp_vfs::msys::native`]).
 pub fn host_path(p: &[u8]) -> io::Result<Cow<'_, Path>> {
 	if crate::bash::fs::url_root_len(p).is_some() {
 		return Err(io::Error::from(io::ErrorKind::NotFound));
 	}
-	let path = p
-		.to_path()
-		.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))?;
-	Ok(omp_builtins::normalize_shell_path(path))
+	#[cfg(windows)]
+	if let Some(native) = omp_vfs::msys::native(p) {
+		return Ok(Cow::Owned(native));
+	}
+	p.to_path()
+		.map(Cow::Borrowed)
+		.map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
+}
+
+/// [`host_path`] for a lookup (stat, access, a read-only open): on Windows a
+/// missing `name` finds `name.exe` ([`omp_vfs::msys::with_exe`]).
+fn lookup<T>(p: &[u8], op: impl Fn(&Path) -> io::Result<T>) -> io::Result<T> {
+	omp_vfs::msys::with_exe(&host_path(p)?, op)
 }
 
 /// Host path → engine bytes.
@@ -609,8 +618,12 @@ fn open(path: &BStr, flags: OpenFlags, mode: u32, umask: Option<u32>) -> io::Res
 	if let Some(server) = pipe::take(path, flags) {
 		return server;
 	}
-	let path = host_path(path)?;
-	Ok(Box::new(StdFile::opened(create_with_mode(&path, flags, mode, umask, false)?, flags)))
+	let file = if flags.contains(OpenFlags::WRITE) || flags.is_mutating() {
+		create_with_mode(&host_path(path)?, flags, mode, umask, false)?
+	} else {
+		lookup(path, |path| create_with_mode(path, flags, mode, umask, false))?
+	};
+	Ok(Box::new(StdFile::opened(file, flags)))
 }
 
 /// [`open`] for writing only, without waiting for a FIFO's reader: such a
@@ -794,7 +807,7 @@ mod fifo {
 			return None;
 		}
 		let host = host_path(path).ok()?;
-		if !fs::metadata(host).ok()?.file_type().is_fifo() {
+		if !fs::metadata(&host).ok()?.file_type().is_fifo() {
 			return None;
 		}
 		let slot = Arc::new(Mutex::new(Slot::default()));
@@ -898,20 +911,20 @@ fn access(path: &BStr, mode: Access) -> io::Result<()> {
 				Ok(())
 			};
 		}
-		let p = host_path(path)?;
-		let p = p.as_ref();
-		let meta = fs::metadata(p)?;
-		if mode.contains(Access::WRITE) && meta.permissions().readonly() {
-			return Err(io::ErrorKind::PermissionDenied.into());
-		}
-		if mode.contains(Access::EXEC)
-			&& !meta.is_dir()
-			&& !crate::sys::pathext::Pathext::from_env().has_executable_extension(p)
-			&& !crate::sys::shebang::has_shebang(p)
-		{
-			return Err(io::ErrorKind::PermissionDenied.into());
-		}
-		Ok(())
+		lookup(path, |p| {
+			let meta = fs::metadata(p)?;
+			if mode.contains(Access::WRITE) && meta.permissions().readonly() {
+				return Err(io::ErrorKind::PermissionDenied.into());
+			}
+			if mode.contains(Access::EXEC)
+				&& !meta.is_dir()
+				&& !crate::sys::pathext::Pathext::from_env().has_executable_extension(p)
+				&& !crate::sys::shebang::has_shebang(p)
+			{
+				return Err(io::ErrorKind::PermissionDenied.into());
+			}
+			Ok(())
+		})
 	}
 }
 
@@ -1189,15 +1202,14 @@ impl Fs for StdFs {
 			}));
 		}
 		FsPoll::Ready(
-			host_path(path)
-				.and_then(|p| {
-					if follow {
-						fs::metadata(p)
-					} else {
-						fs::symlink_metadata(p)
-					}
-				})
-				.map(|m| stat_of(&m)),
+			lookup(path, |p| {
+				if follow {
+					fs::metadata(p)
+				} else {
+					fs::symlink_metadata(p)
+				}
+			})
+			.map(|m| stat_of(&m)),
 		)
 	}
 

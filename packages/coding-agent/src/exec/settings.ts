@@ -100,7 +100,7 @@ export const DEFAULT_BASH_INTERCEPTOR_RULES: BashInterceptorRule[] = [
 	{
 		pattern: "^\\s*nohup\\s+|(?<!&)\\&\\s*$",
 		tool: "bash",
-		message: "Set the `bash` tool's `service` argument so the long-running process stays observable and managed.",
+		message: "Set the `bash` tool's `name` argument so the long-running process stays observable and managed.",
 	},
 	{
 		pattern:
@@ -144,32 +144,6 @@ export const cfgBashAllowCompoundCommands = register({
 		label: "Allow Compound Commands",
 		description:
 			"Evaluate literal && chains per command; unmatched commands use normal bash approval policy and mode",
-	},
-});
-
-export const cfgBashAutoBackgroundEnabled = register({
-	id: "bash.autoBackground.enabled",
-	protocolDefault: ["rpc"],
-	type: "boolean",
-	default: true,
-	ui: {
-		tab: "shell",
-		group: "Bash",
-		label: "Bash Auto-Background",
-		description: "Automatically background long-running bash commands and deliver the result later",
-	},
-});
-
-export const cfgBashReapBackground = register({
-	id: "bash.reapBackground",
-	type: "boolean",
-	default: true,
-	ui: {
-		tab: "shell",
-		group: "Bash",
-		label: "Reap Background Processes",
-		description:
-			"Remind the agent about processes its bash calls left running (`cmd &`, `nohup`) when it stops, and kill the `&` ones at session end unless registered as services; off in non-interactive runs (print, RPC, ACP)",
 	},
 });
 
@@ -331,10 +305,3 @@ export const cfgShellMinimizer = combine({
 
 /** Shell output minimizer configuration ({@link cfgShellMinimizer}). */
 export type ShellMinimizerSettings = SettingValueOf<typeof cfgShellMinimizer>;
-
-export const cfgBashAutoBackgroundThresholdMs = register({
-	id: "bash.autoBackground.thresholdMs",
-	protocolDefault: ["rpc"],
-	type: "number",
-	default: 60_000,
-});

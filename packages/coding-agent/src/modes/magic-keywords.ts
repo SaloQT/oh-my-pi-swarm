@@ -70,16 +70,20 @@ export function renderOrchestrateNotice({ tools }: Pick<MagicKeywordContext, "to
 	return prompt.render(orchestrateNotice, { tools }).trim();
 }
 
-/** Hidden notice for "workflowz", shaped by the active task/eval capabilities. */
+/** Hidden notice for "workflowz", shaped by the active tools and task/eval capabilities. */
 export function renderWorkflowNotice({
+	tools,
 	scoutAvailable,
 	evalTools,
 	py,
 	js,
 	freshAgents,
 	perCallModel,
-}: Pick<MagicKeywordContext, "scoutAvailable" | "evalTools" | "py" | "js" | "freshAgents" | "perCallModel">): string {
-	return prompt.render(workflowNotice, { scoutAvailable, evalTools, py, js, freshAgents, perCallModel }).trim();
+}: Pick<
+	MagicKeywordContext,
+	"tools" | "scoutAvailable" | "evalTools" | "py" | "js" | "freshAgents" | "perCallModel"
+>): string {
+	return prompt.render(workflowNotice, { tools, scoutAvailable, evalTools, py, js, freshAgents, perCallModel }).trim();
 }
 
 const orchestrationHue = [150, 280] as const;
@@ -149,6 +153,3 @@ export const MAGIC_KEYWORDS = [
 
 /** Settings key suffix of a registered keyword. */
 export type MagicKeywordId = (typeof MAGIC_KEYWORDS)[number]["id"];
-
-/** Hidden custom-message type carrying a keyword's notice. */
-export type MagicKeywordNoticeType = `${MagicKeywordId}-notice`;

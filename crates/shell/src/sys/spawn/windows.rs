@@ -635,22 +635,6 @@ fn system_dir() -> io::Result<Vec<u16>> {
 	Ok(buf)
 }
 
-/// Convert shell path aliases before passing them to Win32.
-fn native_path(b: &BStr) -> io::Result<BString> {
-	let s = b.to_str().map_err(invalid)?;
-	let native = omp_builtins::normalize_shell_path(std::path::Path::new(s));
-	let mut bytes = native.as_os_str().as_encoded_bytes().to_vec();
-	if native.is_absolute() {
-		// cmd.exe treats a slash in its own command-line spelling as a switch.
-		for byte in &mut bytes {
-			if *byte == b'/' {
-				*byte = b'\\';
-			}
-		}
-	}
-	Ok(BString::from(bytes))
-}
-
 /// `%SystemRoot%\System32\cmd.exe`, NUL-terminated.
 fn system_cmd() -> io::Result<Vec<u16>> {
 	let mut buf = system_dir()?;
@@ -695,13 +679,37 @@ fn is_system_find(path: &BStr) -> bool {
 /// gives a native program: `cmd.exe` started as `/c/Windows/System32/cmd.exe`
 /// reads the leading `/c` of its own name as its `/c` switch.
 fn command(path: &BStr, argv: &[BString]) -> io::Result<(Vec<u16>, Vec<u16>)> {
-	let native = native_path(path)?;
-	let path = native.as_bstr();
-	let mut argv = argv.to_vec();
-	if let Some(first) = argv.first_mut() {
-		*first = native_path(first.as_bstr())?;
-	}
-	let argv = argv.as_slice();
+	let file = program(path)?;
+	let path = BStr::new(file.as_os_str().as_encoded_bytes());
+	// `argv[0]` takes its native spelling too, as Git Bash gives a native
+	// program: `cmd.exe` started as `/c/Windows/System32/cmd.exe` reads the
+	// leading `/c` of its own name as its `/c` switch. Only an MSYS alias (or
+	// an absolute path, whose slashes `cmd.exe` would misread the same way)
+	// is rewritten; a bare name like `find` stays as typed.
+	let mut owned_argv: Vec<BString>;
+	let argv: &[BString] = if let Some(first) = argv.first() {
+		match crate::sys::host_path(first) {
+			Ok(std::borrow::Cow::Owned(native)) => {
+				owned_argv = argv.to_vec();
+				owned_argv[0] = BString::from(native.as_os_str().as_encoded_bytes().to_vec());
+				&owned_argv
+			},
+			Ok(std::borrow::Cow::Borrowed(borrowed)) if borrowed.is_absolute() => {
+				owned_argv = argv.to_vec();
+				let mut bytes = borrowed.as_os_str().as_encoded_bytes().to_vec();
+				for byte in &mut bytes {
+					if *byte == b'/' {
+						*byte = b'\\';
+					}
+				}
+				owned_argv[0] = BString::from(bytes);
+				&owned_argv
+			},
+			_ => argv,
+		}
+	} else {
+		argv
+	};
 	let mut line = if cmdline::is_batch(path) {
 		cmdline::batch_command_line(path, argv.get(1..).unwrap_or_default())
 	} else if argv.is_empty() {
@@ -719,6 +727,16 @@ fn command(path: &BStr, argv: &[BString]) -> io::Result<(Vec<u16>, Vec<u16>)> {
 		wide(path)?
 	};
 	Ok((app, line))
+}
+
+/// The host file `path` runs, which decides how it is started: its host
+/// spelling ([`crate::sys::host_path`]: Git's `/usr/bin/env`), and for a
+/// missing `name` the `name.exe` a lookup found ([`omp_vfs::msys::with_exe`]);
+/// `CreateProcessW` adds no extension.
+fn program(path: &BStr) -> io::Result<std::path::PathBuf> {
+	let host = crate::sys::host_path(path)?;
+	Ok(omp_vfs::msys::with_exe(&host, |p| std::fs::metadata(p).map(|_| p.to_path_buf()))
+		.unwrap_or_else(|_| host.into_owned()))
 }
 
 /// `CREATE_UNICODE_ENVIRONMENT` block: `K=V\0…\0`, sorted by name without
@@ -950,7 +968,7 @@ pub(super) fn spawn(shared: &Arc<Shared>, spec: SpawnSpec<'_>) -> io::Result<Box
 	let argv = bridge_fds(argv, extra_fds, &mut pumps)?;
 	let (app, mut line) = command(path, &argv)?;
 	let env = env_block(env)?;
-	let cwd = wide(native_path(cwd)?.as_bstr())?;
+	let cwd = wide(BStr::new(crate::sys::host_path(cwd)?.as_os_str().as_encoded_bytes()))?;
 	let job = shared
 		.state
 		.job_for(pgroup, || JobConsole::new(shared.config.sessions, lineage.detached))?;
@@ -1204,6 +1222,10 @@ impl WinProc {
 }
 
 impl ExtProc for WinProc {
+	fn take_custody(&mut self) {
+		self.detached = false;
+	}
+
 	fn pid(&self) -> u32 {
 		self.pid
 	}

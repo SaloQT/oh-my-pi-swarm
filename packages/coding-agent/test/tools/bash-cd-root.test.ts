@@ -17,8 +17,6 @@ function sessionFor(cwd: string): ToolSession {
 	return toolSession(cwd, {
 		skills: [],
 		settings: Settings.isolated({
-			"async.enabled": false,
-			"bash.autoBackground.enabled": false,
 			"bash.direnv": "off",
 			"bashInterceptor.enabled": false,
 		}),
@@ -128,7 +126,7 @@ describe("bash leading cd filesystem root", () => {
 		try {
 			const result = await new BashTool(sessionFor(workspace)).execute("cd-root-service", {
 				command: "cd / && pwd",
-				service: "cdroot",
+				name: "cdroot",
 			});
 			const start = started.find(operation => operation.op === "open");
 			if (start?.op !== "open" || !start.proc) throw new Error("service did not start");

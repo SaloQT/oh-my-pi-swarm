@@ -316,11 +316,11 @@ describe("ordinary read groups", () => {
 		return group;
 	}
 
-	test("keep the read name, 'N files' and linked file rows", () => {
+	test("keep the read name, the file names and linked file rows", () => {
 		const group = fileReads(2);
 		expect(group.toolName).toBe("read");
 		const view = shot(group);
-		expect(view.props).toMatchObject({ name: "read", role: "omp.tool.read", title: "Read", target: "2 files" });
+		expect(view.props).toMatchObject({ name: "read", role: "omp.tool.read", title: "Read", target: "file0.ts, file1.ts" });
 		expect(view.rows[0]).toContain("Read (2)");
 		expect(text(view)).not.toContain("Swarm read");
 		expect(JSON.stringify(view.tree)).toContain('"href"');

@@ -45,9 +45,7 @@ function insideRepository(cwd: string): boolean {
 
 async function readDirectChildren(cwd: string): Promise<fs.Dirent[]> {
 	try {
-		const entries = await fsPromises.readdir(cwd, { withFileTypes: true });
-		entries.sort(compareEntryNames);
-		return entries;
+		return await fsPromises.readdir(cwd, { withFileTypes: true });
 	} catch {
 		return [];
 	}
@@ -55,9 +53,7 @@ async function readDirectChildren(cwd: string): Promise<fs.Dirent[]> {
 
 function readDirectChildrenSync(cwd: string): fs.Dirent[] {
 	try {
-		const entries = fs.readdirSync(cwd, { withFileTypes: true });
-		entries.sort(compareEntryNames);
-		return entries;
+		return fs.readdirSync(cwd, { withFileTypes: true });
 	} catch {
 		return [];
 	}
@@ -113,9 +109,18 @@ function hasGitRepositorySync(childPath: string): boolean {
 	}
 }
 
+/**
+ * Directories with this many children are scratch spaces (temp dirs, caches),
+ * not project wrappers. Scanning every child for a `.git` marker costs seconds
+ * there and never yields a single-repo context; skip the scan entirely.
+ */
+const MAX_REPO_SCAN_CHILDREN = 4_096;
+
 async function findSingleDirectChildRepo(cwd: string): Promise<ActiveRepoContext | null> {
+	const entries = await readDirectChildren(cwd);
+	if (entries.length > MAX_REPO_SCAN_CHILDREN) return null;
 	let context: ActiveRepoContext | null = null;
-	for (const entry of await readDirectChildren(cwd)) {
+	for (const entry of entries) {
 		const childPath = await resolveDirectChildDirectory(cwd, entry);
 		if (!childPath) continue;
 		if (!(await hasGitRepository(childPath))) continue;
@@ -126,8 +131,10 @@ async function findSingleDirectChildRepo(cwd: string): Promise<ActiveRepoContext
 }
 
 function findSingleDirectChildRepoSync(cwd: string): ActiveRepoContext | null {
+	const entries = readDirectChildrenSync(cwd);
+	if (entries.length > MAX_REPO_SCAN_CHILDREN) return null;
 	let context: ActiveRepoContext | null = null;
-	for (const entry of readDirectChildrenSync(cwd)) {
+	for (const entry of entries) {
 		const childPath = resolveDirectChildDirectorySync(cwd, entry);
 		if (!childPath) continue;
 		if (!hasGitRepositorySync(childPath)) continue;
@@ -157,7 +164,7 @@ export async function listDirectChildRepos(cwd: string): Promise<string[]> {
 		if (childPath && ((await hasGitRepository(childPath)) || (await hasJjWorkspace(childPath))))
 			repos.push(childPath);
 	}
-	return repos;
+	return repos.sort();
 }
 
 export async function resolveActiveRepoContext(cwd: string): Promise<ActiveRepoContext | null> {
