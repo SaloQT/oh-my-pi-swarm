@@ -10,6 +10,7 @@
 - Swarm workers and reviewers that read the board with `channel: "*"` now get every post they can see (`main`, their channels and posts that name them) instead of an error.
 - Swarm members can now run on any model you picked in swarm setup, including pinned OpenRouter routes such as `openrouter/meta/muse-ember-1.1:free@meta`, instead of being refused as "not approved" unless it matched the lead's model
 - After a "file changed between read and edit" rejection, a hashline edit renumbered from the rows that rejection printed applies on the first try instead of being refused as "never displayed".
+- A hashline `PUT` that rewrites only the first line of a multi-line statement is now rejected with the lines it left behind and the range to resend (for example `PUT 94.=96:`), instead of an unclear "selected boundary row" message.
 
 ## [19.4.10] - 2026-12-09
 

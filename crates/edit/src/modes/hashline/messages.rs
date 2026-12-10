@@ -614,6 +614,28 @@ pub fn ambiguous_boundary_placement_message(
 	)
 }
 
+/// A replacement leaves behind the rest of the statement its range opens.
+///
+/// Replacing through `through` parses. `error_line` is where tree-sitter
+/// reports the first syntax error in the patch as written.
+pub fn continuation_left_behind_message(
+	start_line: u32,
+	end_line: u32,
+	through: u32,
+	error_line: Option<u32>,
+) -> String {
+	let at = error_line.map_or_default(|line| format!(" (first syntax error near line {line})"));
+	let replaced = line_span((start_line, end_line));
+	let left = line_span((end_line + 1, through));
+	format!(
+		"`PUT {start_line}{HL_RANGE_SEP}{end_line}:` rejected: as written the file would no longer \
+		 parse{at}. Line {start_line} opens a statement that runs through line {through}, and the \
+		 body replaces only {replaced}, leaving {left} behind. Nothing was applied. If the body is \
+		 the whole new statement, re-issue it as `PUT {start_line}{HL_RANGE_SEP}{through}:`; if \
+		 {left} should stay, the body must leave the statement open as line {end_line} does."
+	)
+}
+
 /// A one-row replacement fails to parse only because its body ends in a
 /// comma the surrounding syntax rejects (the last element of a JSON array).
 pub fn trailing_comma_replacement_message(start_line: u32, end_line: u32) -> String {

@@ -181,6 +181,44 @@ fn names_the_trailing_comma_that_keeps_a_one_row_replacement_from_parsing() {
 	}
 }
 
+const STAMPS: &str = r#"describe("page wiring", () => {
+  it("slider and tile select repaint both card watermarks", () => {
+    const root = document.createElement("div");
+    mountPage(root);
+    const stampsOf = (): HTMLElement[] => [
+      ...root.querySelectorAll(".cards pattern g"),
+    ];
+    expect(stampsOf()).toHaveLength(2);
+  });
+});
+"#;
+
+/// Regression from a real session: `PUT 5.=5:` rewrote the first row of a
+/// declaration that runs through row 7 as the whole declaration on one row,
+/// leaving rows 6-7 behind, so the file would no longer parse. The rejection
+/// said a "selected boundary row" might belong before or after the body,
+/// which named neither the rows left behind nor the range that parses. It now
+/// names both, and that range applies.
+#[test]
+fn names_the_rows_a_one_row_replacement_leaves_of_the_statement_it_opens() {
+	let body =
+		["    const stampsOf = (): Element[] => [...root.querySelectorAll(\".cards pattern g\")];"];
+	let error = rejection(STAMPS, &replacement(5, 5, &body, 1), "watermark.test.ts");
+	assert!(error.contains("`PUT 5.=5:` rejected"), "{error}");
+	assert!(error.contains("leaving lines 6-7 behind"), "{error}");
+	assert!(error.contains("`PUT 5.=7:`"), "{error}");
+	assert!(!error.contains("body indentation"), "{error}");
+	let result = apply(STAMPS, &replacement(5, 7, &body, 1), Some("watermark.test.ts"));
+	assert_eq!(
+		result.text,
+		STAMPS.replace(
+			"    const stampsOf = (): HTMLElement[] => [\n      ...root.querySelectorAll(\".cards \
+			 pattern g\"),\n    ];\n",
+			&format!("{}\n", body[0])
+		)
+	);
+}
+
 #[test]
 fn keeps_the_placement_rejection_when_dropping_the_comma_does_not_parse() {
 	// The comma stands in for a JSON closer, and a non-JSON space after the

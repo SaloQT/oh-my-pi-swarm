@@ -12,8 +12,8 @@ use super::{
 		BoundaryFix, BoundarySide, UNRESOLVED_BLOCK_INTERNAL, UNRESOLVED_CLIPBOARD_INTERNAL,
 		after_insert_landing_message, after_insert_opener_message, ambiguous_boundary_echo_message,
 		ambiguous_boundary_placement_message, block_insert_landing_message,
-		boundary_echo_outcome_message, boundary_fix_message, edit_broke_parse_warning,
-		repeated_boundary_echo_message, trailing_comma_replacement_message,
+		boundary_echo_outcome_message, boundary_fix_message, continuation_left_behind_message,
+		edit_broke_parse_warning, repeated_boundary_echo_message, trailing_comma_replacement_message,
 		two_sided_boundary_echo_message,
 	},
 	syntax::{
@@ -588,6 +588,9 @@ enum Undecided {
 	Placement,
 	/// The replacement fails to parse only because its last row ends in a comma.
 	TrailingComma,
+	/// The range's row opens a statement that continues past it; replacing
+	/// through this line parses.
+	Continuation(u32),
 }
 
 /// Whether `replaced` parses once the trailing comma of its last non-blank
@@ -605,6 +608,57 @@ fn parses_without_trailing_comma(replaced: &[Edit], lines: &[&str], path: &str) 
 	};
 	text.remove(comma);
 	parses_cleanly(Some(path), &materialize(lines, &stripped).0)
+}
+
+/// The last line of the statement `group`'s first row opens, when that
+/// statement continues past the range, no other edit in the batch touches the
+/// rows past it, and replacing through that line with the body (alone) parses:
+/// the body rewrites the whole statement, yet the range stops at its first
+/// row. The shortest such statement wins.
+fn continuation_end(
+	group: &ReplacementGroup,
+	edits: &[Edit],
+	lines: &[&str],
+	path: &str,
+) -> Option<u32> {
+	let mut ends: Vec<u32> = node_chain(lines, path, group.start)
+		.into_iter()
+		.filter(|node| node.start_line == group.start && node.end_line > group.end)
+		.map(|node| node.end_line)
+		.collect();
+	ends.sort_unstable();
+	ends.dedup();
+	let group_indices: HashSet<usize> = group
+		.insert_indices
+		.iter()
+		.chain(&group.delete_indices)
+		.copied()
+		.collect();
+	let targeted: HashSet<u32> = edits
+		.iter()
+		.enumerate()
+		.filter(|(index, _)| !group_indices.contains(index))
+		.flat_map(|(_, edit)| anchors(edit))
+		.map(|anchor| anchor.line)
+		.collect();
+	let inserts = group_inserts(group, edits);
+	let op_line = match edits.get(group.delete_indices[0]) {
+		Some(Edit::Delete { line_num, .. }) => *line_num,
+		_ => return None,
+	};
+	ends
+		.into_iter()
+		.take_while(|&through| !(group.end + 1..=through).any(|line| targeted.contains(&line)))
+		.find(|&through| {
+			let mut extended = inserts.clone();
+			extended.extend((group.start..=through).map(|line| Edit::Delete {
+				anchor:        Anchor { line },
+				line_num:      op_line,
+				index:         0,
+				old_assertion: None,
+			}));
+			parses_cleanly(Some(path), &materialize(lines, &extended).0)
+		})
 }
 
 /// The boundary changes that may make a replacement group parse, for a file
@@ -663,9 +717,13 @@ fn group_variants(
 						// signature for another of the same shape parses fine alone,
 						// so a parse failure elsewhere in the batch must not reject
 						// it. A body that parses once its trailing comma is gone (the
-						// last element of a JSON array) asks no placement question.
+						// last element of a JSON array) asks no placement question,
+						// nor does one that rewrites the whole statement the row
+						// opens while the range stops at that row.
 						ambiguous = Some(if parses_without_trailing_comma(&replaced, lines, path) {
 							Undecided::TrailingComma
+						} else if let Some(through) = continuation_end(group, edits, lines, path) {
+							Undecided::Continuation(through)
 						} else {
 							Undecided::Placement
 						});
@@ -796,6 +854,9 @@ fn undecided_error(start: u32, end: u32, reason: Undecided, error_line: Option<u
 	EditError::rejected(Rejection::AmbiguousBoundary, match reason {
 		Undecided::Placement => ambiguous_boundary_placement_message(start, end, error_line),
 		Undecided::TrailingComma => trailing_comma_replacement_message(start, end),
+		Undecided::Continuation(through) => {
+			continuation_left_behind_message(start, end, through, error_line)
+		},
 	})
 }
 
