@@ -172,17 +172,22 @@ pub(crate) fn mismatch(
 	// The reply hands back the current tag and prints the rows around each
 	// anchor in full, so those rows count as seen for a resend under it, minus
 	// the withheld authored numbers: a shift of one or two keeps them inside
-	// the printed window.
-	record_reply_provenance(store, canonical, normalized, || {
-		mismatch_context_lines(
-			&anchor_lines,
-			changed_anchors.iter().chain(&removed_anchors),
-			file_lines.len(),
-		)
-		.difference(&withheld)
-		.copied()
-		.collect()
+	// the printed window. A withheld row the reply printed is still content the
+	// model saw, so it is kept as shown: an op whose payload carries that row's
+	// text may anchor it (`rescue_shifted_anchors`), while a resend that reuses
+	// the old number for the line that moved away is still refused.
+	let printed = mismatch_context_lines(
+		&anchor_lines,
+		changed_anchors.iter().chain(&removed_anchors),
+		file_lines.len(),
+	);
+	let shown: Vec<u32> = printed.intersection(&withheld).copied().collect();
+	let tag = record_reply_provenance(store, canonical, normalized, || {
+		printed.difference(&withheld).copied().collect()
 	});
+	if !shown.is_empty() {
+		store.record_shown_lines(canonical, &tag, &shown);
+	}
 	mismatch_error(&MismatchDetails {
 		path: Some(section.path.clone()),
 		expected_file_hash: expected.to_owned(),
@@ -305,12 +310,20 @@ fn shifted_images(old_text: &str, new_text: &str) -> Vec<Option<u32>> {
 	image
 }
 
-/// One retained version's seen set plus its lines' images in the current
-/// text, computed once per rescue instead of once per anchor.
+/// One retained version's displayed lines (seen and shown) plus its lines'
+/// images in the current text, computed once per rescue instead of once per
+/// anchor.
 struct VersionMap {
 	seen:      Arc<BTreeSet<u32>>,
+	shown:     Vec<u32>,
 	same_text: bool,
 	image:     Vec<Option<u32>>,
+}
+
+impl VersionMap {
+	fn displayed(&self, line: u32) -> bool {
+		self.seen.contains(&line) || self.shown.binary_search(&line).is_ok()
+	}
 }
 
 /// Snapshot histories newest-first into reusable shift mappings, skipping
@@ -323,11 +336,13 @@ fn version_maps(versions: &[Snapshot], current_text: &str) -> Vec<VersionMap> {
 			if seen.is_empty() {
 				return None;
 			}
+			let shown = version.shown_lines.clone();
 			if &*version.text == current_text {
-				Some(VersionMap { seen, same_text: true, image: Vec::new() })
+				Some(VersionMap { seen, shown, same_text: true, image: Vec::new() })
 			} else {
 				Some(VersionMap {
 					seen,
+					shown,
 					same_text: false,
 					image: shifted_images(&version.text, current_text),
 				})
@@ -337,17 +352,18 @@ fn version_maps(versions: &[Snapshot], current_text: &str) -> Vec<VersionMap> {
 }
 
 /// True when `line` (current numbering) images a line some retained version
-/// displayed: the model saw exactly this content, only at another number.
+/// displayed: the model saw exactly this content, at another number or at a
+/// number the guard does not accept on its own.
 fn images_seen(maps: &[VersionMap], line: u32) -> bool {
 	maps.iter().any(|map| {
 		if map.same_text {
-			map.seen.contains(&line)
+			map.displayed(line)
 		} else {
 			usize::try_from(line)
 				.ok()
 				.and_then(|n| n.checked_sub(1))
 				.and_then(|n| map.image.get(n).copied().flatten())
-				.is_some_and(|source| map.seen.contains(&source))
+				.is_some_and(|source| map.displayed(source))
 		}
 	})
 }
@@ -436,7 +452,8 @@ fn body_targets(
 
 /// Anchors the guard would reject that a shift-aware reading accepts: every
 /// unseen anchor of a replacement op images a displayed line of a retained
-/// version (same content, older number), and the payload carries the current
+/// version (same content at an older number, or a row a stale-tag reply
+/// printed at a number it withheld), and the payload carries the current
 /// content of both ends of the unseen span ([`body_targets`]). Stale-numbered
 /// anchors fail the payload check and stay rejected, as do anchors no retained
 /// version displayed, ends too short or repeated to identify a line, and pure

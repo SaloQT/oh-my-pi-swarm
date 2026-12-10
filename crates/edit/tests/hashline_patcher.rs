@@ -958,3 +958,122 @@ async fn refuses_a_repair_whose_kept_row_hides_a_restated_copy() {
 	assert!(error.contains("`PUT 2.=4:` rejected"), "{error}");
 	assert_eq!(workspace.read("Stat.tsx").as_deref(), Some(GRID));
 }
+
+const WIRING_READ: &str = r#"describe("page wiring", () => {
+  it("slider and tile select repaint both card watermarks", () => {
+    const root = document.createElement("div");
+    mountPage(root);
+    const stamps = [...root.querySelectorAll(".cards pattern g")];
+    expect(stamps).toHaveLength(2);
+    range.value = "30";
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    for (const stamp of stamps) expect(stamp.getAttribute("opacity")).toBe("0.3");
+    const tile = root.querySelector<HTMLSelectElement>(".controls select");
+    tile.value = "320";
+  });
+});
+"#;
+
+/// `WIRING_READ` after a formatter split its loop over two rows.
+const WIRING_FORMATTED: &str = r#"describe("page wiring", () => {
+  it("slider and tile select repaint both card watermarks", () => {
+    const root = document.createElement("div");
+    mountPage(root);
+    const stamps = [...root.querySelectorAll(".cards pattern g")];
+    expect(stamps).toHaveLength(2);
+    range.value = "30";
+    range.dispatchEvent(new Event("input", { bubbles: true }));
+    for (const stamp of stamps)
+      expect(stamp.getAttribute("opacity")).toBe("0.3");
+    const tile = root.querySelector<HTMLSelectElement>(".controls select");
+    tile.value = "320";
+  });
+});
+"#;
+
+/// Regression from a real session: a formatter (`biome check --write`)
+/// rewrote the file between the read and the edit, so the edit drew the
+/// stale-tag reply, which printed rows 2-13 under the live tag. The resend
+/// renumbered its ops from those rows and replaced rows 9-10 with a body that
+/// restates row 10. The stale edit had used number 10 for the line that moved
+/// to 11, so the reply withheld that number, and the resend was refused as
+/// "never displayed" although the reply had printed row 10 in full. The
+/// payload carrying row 10's current text proves the resend means that row.
+#[tokio::test]
+async fn resend_on_a_row_the_stale_reply_printed_applies_when_its_body_carries_it() {
+	let mut workspace = common::Workspace::new(EditMode::Hashline);
+	workspace.config.enforce_seen_lines = true;
+	workspace.write("watermark.test.ts", WIRING_READ);
+	let read = workspace.snapshot("watermark.test.ts", WIRING_READ, Some(&[1, 2, 3]));
+	workspace.write("watermark.test.ts", WIRING_FORMATTED);
+	let stale = format!(
+		"[watermark.test.ts#{read}]\nPUT 4.=5:\n+    const stampsOf = (): HTMLElement[] => [\n+      \
+		 ...root.querySelectorAll(\".cards pattern g\"),\n+    ];\n+    \
+		 expect(stampsOf()).toHaveLength(2);\nPUT 7.=10:\n+    range.dispatchEvent(new \
+		 Event(\"input\", {{ bubbles: true }}));\n+    // paint() replaces the overlay nodes, so \
+		 re-query after the event.\n+    for (const stamp of stampsOf())\n+      \
+		 expect(stamp.getAttribute(\"opacity\")).toBe(\"0.3\");\n"
+	);
+	let (reply, live) = mismatch_reply(&workspace, &stale).await;
+	assert!(reply.contains("Lines moved since #") && reply.contains("10→11"), "{reply}");
+	assert!(
+		reply.contains("\n 10:      expect(stamp.getAttribute(\"opacity\")).toBe(\"0.3\");"),
+		"the reply prints row 10 in full: {reply}"
+	);
+	let resend = format!(
+		"[watermark.test.ts#{live}]\nPUT 5.=6:\n+    const stampsOf = (): HTMLElement[] => [\n+      \
+		 ...root.querySelectorAll(\".cards pattern g\"),\n+    ];\n+    \
+		 expect(stampsOf()).toHaveLength(2);\nPUT 9.=10:\n+    // paint() replaces the overlay \
+		 nodes, so re-query after the event.\n+    for (const stamp of stampsOf())\n+      \
+		 expect(stamp.getAttribute(\"opacity\")).toBe(\"0.3\");\n"
+	);
+	workspace
+		.apply_json(&json!({ "input": resend }), &common::DiskWriter::default())
+		.await
+		.expect("every anchored row was printed by the reply");
+	assert_eq!(
+		workspace.read("watermark.test.ts").as_deref(),
+		Some(
+			WIRING_FORMATTED
+				.replace(
+					"    const stamps = [...root.querySelectorAll(\".cards pattern g\")];\n    \
+					 expect(stamps).toHaveLength(2);\n",
+					"    const stampsOf = (): HTMLElement[] => [\n      \
+					 ...root.querySelectorAll(\".cards pattern g\"),\n    ];\n    \
+					 expect(stampsOf()).toHaveLength(2);\n",
+				)
+				.replace(
+					"    for (const stamp of stamps)\n",
+					"    // paint() replaces the overlay nodes, so re-query after the event.\n    for \
+					 (const stamp of stampsOf())\n",
+				)
+				.as_str()
+		)
+	);
+}
+
+/// The same formatter rewrite, then the stale edit resent unchanged under the
+/// live tag. Its body was written for `const tile`, which moved from row 10 to
+/// row 11; row 10 now holds the loop body, which the payload does not carry,
+/// so the edit is refused as never displayed and the file is left alone.
+#[tokio::test]
+async fn resend_at_a_withheld_number_for_the_line_that_moved_stays_refused() {
+	let mut workspace = common::Workspace::new(EditMode::Hashline);
+	workspace.config.enforce_seen_lines = true;
+	workspace.write("watermark.test.ts", WIRING_READ);
+	let read = workspace.snapshot("watermark.test.ts", WIRING_READ, Some(&[1, 2, 3]));
+	workspace.write("watermark.test.ts", WIRING_FORMATTED);
+	let ops = "PUT 9.=10:\n+    for (const stamp of stamps) expect(stamp).toBeDefined();\n+    \
+	           const tile = root.querySelector<HTMLSelectElement>(\"select.tile\");\n";
+	let (_, live) = mismatch_reply(&workspace, &format!("[watermark.test.ts#{read}]\n{ops}")).await;
+	let error = workspace
+		.apply_json(
+			&json!({ "input": format!("[watermark.test.ts#{live}]\n{ops}") }),
+			&common::DiskWriter::default(),
+		)
+		.await
+		.expect_err("row 10 holds the loop body, not the moved `const tile` line")
+		.to_string();
+	assert!(error.contains("never displayed"), "{error}");
+	assert_eq!(workspace.read("watermark.test.ts").as_deref(), Some(WIRING_FORMATTED));
+}

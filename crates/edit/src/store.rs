@@ -44,15 +44,21 @@ const CARRY_MAX_EDITS: usize = 1024;
 #[derive(Debug, Clone)]
 pub struct Snapshot {
 	/// Canonical location this version belongs to.
-	pub path:       Location,
+	pub path:        Location,
 	/// Full LF-normalized, BOM-stripped text.
-	pub text:       Arc<str>,
+	pub text:        Arc<str>,
 	/// Four-character content tag.
-	pub hash:       String,
+	pub hash:        String,
 	/// Lines displayed from this version, when provenance was recorded. Shared
 	/// so lookups hand out snapshots without copying a set that holds one entry
 	/// per displayed line.
-	pub seen_lines: Option<Arc<BTreeSet<u32>>>,
+	pub seen_lines:  Option<Arc<BTreeSet<u32>>>,
+	/// Rows a reply printed in full whose number alone does not prove an
+	/// anchor, ascending: a stale-tag reply printed them at a number the stale
+	/// edit had used for another line. The model saw their content, so an op
+	/// whose payload carries that content may anchor them; see
+	/// `rescue_shifted_anchors` in the hashline patcher.
+	pub shown_lines: Vec<u32>,
 }
 
 /// Clipboard registers threaded through one patch application.
@@ -164,6 +170,7 @@ impl StoredSnapshot {
 			+ snapshot.hash.capacity()
 			+ text_bytes
 			+ seen_bytes
+			+ snapshot.shown_lines.capacity() * size_of::<u32>()
 			+ self.carried.capacity() * size_of::<u32>()
 	}
 }
@@ -339,10 +346,11 @@ impl EditStore {
 		} else if max_versions > 0 {
 			history.versions.insert(0, StoredSnapshot {
 				snapshot: Snapshot {
-					path:       path.to_owned(),
-					text:       Arc::from(text),
-					hash:       hash.clone(),
-					seen_lines: None,
+					path:        path.to_owned(),
+					text:        Arc::from(text),
+					hash:        hash.clone(),
+					seen_lines:  None,
+					shown_lines: Vec::new(),
 				},
 				carried:  Vec::new(),
 			});
@@ -444,6 +452,31 @@ impl EditStore {
 		{
 			let previous_bytes = version.retained_bytes();
 			merge_seen(version, Some(lines));
+			let current_bytes = version.retained_bytes();
+			state.retained_bytes = state.retained_bytes - previous_bytes + current_bytes;
+			evict(&mut state);
+		}
+	}
+
+	/// Add rows a reply printed in full, but whose numbers the seen-line guard
+	/// must not accept on their own, to the most recent version matching a tag
+	/// (see [`Snapshot::shown_lines`]).
+	pub fn record_shown_lines(&self, path: &Location, hash: &str, lines: &[u32]) {
+		let mut state = self.inner.lock();
+		if state.closed {
+			return;
+		}
+		touch(&mut state, path);
+		if let Some(version) = state
+			.histories
+			.get_mut(path)
+			.and_then(|h| h.versions.iter_mut().find(|v| v.snapshot.hash == hash))
+		{
+			let previous_bytes = version.retained_bytes();
+			let shown = &mut version.snapshot.shown_lines;
+			shown.extend_from_slice(lines);
+			shown.sort_unstable();
+			shown.dedup();
 			let current_bytes = version.retained_bytes();
 			state.retained_bytes = state.retained_bytes - previous_bytes + current_bytes;
 			evict(&mut state);
