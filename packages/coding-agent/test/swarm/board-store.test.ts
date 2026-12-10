@@ -225,7 +225,6 @@ describe("BoardStore append", () => {
 		addWorker(store, "dave", { channels: ["parser", "ui"] });
 		addWorker(store, "reviewer", { role: "reviewer" });
 		expectRefusal(() => store.append("reviewer", "restricted", "ui"), /not subscribed/);
-		expectRefusal(() => store.select("reviewer", { channel: "*" }), /All-channel/);
 		const privatePost = store.append("dave", "private", "ui");
 		expect(store.visible(privatePost, "reviewer")).toBe(false);
 
@@ -756,9 +755,9 @@ describe("BoardStore cursors", () => {
 		expect(store.select("alice", { limit: 2000 })).toHaveLength(2);
 		expect(store.select("alice", { limit: 1 })).toHaveLength(1);
 
-		// Only coordinator, narrator and monitor may read every channel at once.
-		expectRefusal(() => store.select("alice", { channel: "*" }), /All-channel/);
-		expectRefusal(() => store.read("carol", { channel: "*" }), /All-channel/);
+		// Every channel means every channel the reader can see: carol, in no channel, gets main alone.
+		expect(seqs(store.select("alice", { channel: "*" }))).toEqual([1, 2]);
+		expect(seqs(store.read("carol", { channel: "*" }).messages)).toEqual([1]);
 		for (const name of ["coordinator", "narrator", "monitor"]) {
 			expect(seqs(store.select(name, { channel: "*" }))).toEqual([1, 2]);
 		}

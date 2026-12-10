@@ -118,6 +118,29 @@ describe("swarm_read messages", () => {
 		expect(seqs(await read("coordinator", { since: 0, channel: "main" }))).toEqual([1, 2, 4]);
 		expect(seqs(await read("coordinator", { since: 0, channel: "parser" }))).toEqual([3]);
 	});
+
+	it("gives a worker that asks for every channel the posts it can see instead of a refusal", async () => {
+		await using f = await createToolFixture();
+		await f.add("alice");
+		await f.add("bob");
+		const coordinator = await f.actorOf("coordinator");
+		for (const channel of ["parser", "ui"])
+			await f.runtime.channel(coordinator, { action: "channel", op: "create", channel });
+		await f.post("coordinator", "Parser-only note", "parser");
+		await f.post("coordinator", "UI history from before bob joined", "ui");
+		await f.runtime.channel(await f.actorOf("bob"), { action: "channel", op: "subscribe", channel: "ui" });
+		await f.post("coordinator", "@bob check the parser contract", "parser");
+		await f.post("coordinator", "Main note");
+		const tool = new SwarmReadTool(f.session("bob"));
+
+		const result = await tool.execute("read", { since: 0, channel: "*" });
+		expect(result.isError).not.toBe(true);
+		const body = resultJson<SwarmReadResult>(result);
+		// main #1 #2 #6, ui history #4 and the parser post naming bob #5; parser-only #3 stays out of his view.
+		expect(seqs(body)).toEqual([1, 2, 4, 5, 6]);
+		expect(body).toMatchObject({ lastReadSeq: 6, head: 6, boardUri: f.boardUri });
+		expect(f.member("bob")?.lastReadSeq).toBe(6);
+	});
 });
 
 describe("swarm_read status", () => {
@@ -216,18 +239,6 @@ describe("roster formatting", () => {
 });
 
 describe("swarm_read refusals and failures", () => {
-	it("refuses an all-channel read by a worker with isError and the board link", async () => {
-		await using f = await createToolFixture();
-		await f.add("alice");
-		const result = await new SwarmReadTool(f.session("alice")).execute("read", { channel: "*" });
-		expect(result.isError).toBe(true);
-		const body = resultJson<{ error: string; boardUri: string }>(result);
-		expect(body.error).toMatch(/All-channel reads require/);
-		expect(body.boardUri).toBe(f.boardUri);
-		expect(result.details).toEqual({ boardUri: f.boardUri, status: false, error: body.error });
-		expect(f.member("alice")?.lastReadSeq).toBe(1);
-	});
-
 	it("reports an empty board link while the session cannot reach a board", async () => {
 		await using f = await createToolFixture();
 		const result = await new SwarmReadTool(f.sessionWith("coordinator", { "swarm.enabled": false })).execute("read", {

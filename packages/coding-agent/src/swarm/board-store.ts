@@ -305,6 +305,10 @@ export class BoardStore {
 		return explicitChannel !== undefined || post.seq > (member.subscribedSince?.[channel] ?? 0);
 	}
 
+	/**
+	 * `channel: "*"` reads every channel the member can see: all of them for the coordinator, narrator and monitor;
+	 * `main`, the subscribed channels with their full history and the posts that address it for a worker or reviewer.
+	 */
 	select(name: string, options: BoardReadOptions = {}): BoardPost[] {
 		const member = this.member(name);
 		const since = options.since ?? member.lastReadSeq;
@@ -312,8 +316,6 @@ export class BoardStore {
 		if (!Number.isSafeInteger(since) || since < 0) throw new SwarmRefusal("since must be a nonnegative safe integer");
 		if (!Number.isSafeInteger(limit) || limit < 1 || limit > 2000)
 			throw new SwarmRefusal("limit must be between 1 and 2000");
-		if (options.channel === "*" && isSwarmWorker(member.role))
-			throw new SwarmRefusal("All-channel reads require a coordinator, narrator or monitor");
 		return structuredClone(
 			this.#posts.filter(post => post.seq > since && this.visible(post, name, options.channel)).slice(0, limit),
 		);

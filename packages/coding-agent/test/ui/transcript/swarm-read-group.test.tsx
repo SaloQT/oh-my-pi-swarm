@@ -24,7 +24,7 @@ const ARGS_B = { channel: "parser", since: 3 };
 const POSTS_A =
 	"#1 coordinator\n@alice take the lexer\nkeep it small\n#2 alice\nlexer started\n#3 carol\ntests green\nready";
 const POSTS_B = "#4 alice · parser\nparser question\n#5 bob\nanswer posted";
-const REFUSAL = "All-channel reads require a coordinator, narrator or monitor";
+const REFUSAL = "Member alice is killed or closing";
 
 function post(seq: number, agent: string, text: string, channel?: string) {
 	return {
