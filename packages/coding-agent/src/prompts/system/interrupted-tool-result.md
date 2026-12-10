@@ -1,0 +1,1 @@
+Previous OMP process exited before this tool returned; its outcome is unknown.{% if command %} It was running `{{command}}`.{% elif path %} It was working on `{{path}}`.{% endif %} If the call only reads (a file, search, web page, board or wait), run it again to get its result; if it changes anything, check that state before rerunning it.

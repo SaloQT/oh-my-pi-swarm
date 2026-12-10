@@ -1,7 +1,9 @@
 import { createSyntheticToolResultMessage, type AgentMessage } from "@oh-my-pi/pi-agent-core";
 import type { AssistantMessage, ToolResultMessage } from "@oh-my-pi/pi-ai";
+import { prompt } from "@oh-my-pi/pi-utils";
 import { type AsyncJobManagerApi, formatAsyncJobLabel } from "../async/job-manager";
 import { EVAL_STATE_CONTEXT_TYPE, isEvalStateContext } from "../eval/state";
+import interruptedToolResultTemplate from "../prompts/system/interrupted-tool-result.md" with { type: "text" };
 import type { SessionEntry } from "./session-entries";
 import type { SessionManager } from "./session-manager";
 
@@ -360,6 +362,18 @@ export function sessionExitFollowsLastMessage(entries: readonly SessionEntry[]):
 	return false;
 }
 
+/**
+ * Result for a call the previous process never finished: what it was running, so the model knows what to
+ * re-check, and that a read-only call can simply run again.
+ */
+function interruptedToolResultText(args: unknown): string {
+	const summary = summarizeToolArguments(args);
+	const oneLine = (value: string | undefined) => value?.replace(/\s+/g, " ").trim() ?? "";
+	return prompt
+		.render(interruptedToolResultTemplate, { command: oneLine(summary?.command), path: oneLine(summary?.path) })
+		.trim();
+}
+
 /** Pairs unresolved calls at the end of an interrupted turn with result messages. */
 export function createInterruptedToolResults(
 	entries: readonly SessionEntry[],
@@ -401,7 +415,7 @@ export function createInterruptedToolResults(
 					text:
 						context === "fork"
 							? "Owned by the parent session, which may still be running this tool; its outcome is unknown."
-							: "Previous OMP process exited before this tool returned; its outcome is unknown.",
+							: interruptedToolResultText(call.arguments),
 				},
 			],
 			isError: true,

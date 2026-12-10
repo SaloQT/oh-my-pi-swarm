@@ -375,6 +375,26 @@ describe("session exit diagnostics", () => {
 		expect(createInterruptedTurnAbortMessage(sm.getBranch())).toBeUndefined();
 	});
 
+	it("names the command an interrupted call was running so the model can check its effects", () => {
+		const sm = turn({
+			...pendingAssistant,
+			content: [
+				{
+					type: "toolCall",
+					id: "toolu_build",
+					name: "bash",
+					arguments: { command: "npm run build &&\n  npm test" },
+				},
+			],
+		});
+		appendExit(sm);
+
+		const [result] = createInterruptedToolResults(sm.getBranch());
+		expect(result?.content).toEqual([
+			expect.objectContaining({ text: expect.stringContaining("It was running `npm run build && npm test`.") }),
+		]);
+	});
+
 	it("does not reconstruct clean, completed, superseded, already-closed, or malformed exits", () => {
 		const normalExit = turn();
 		appendExit(normalExit, "normal", { reason: "dispose" });
