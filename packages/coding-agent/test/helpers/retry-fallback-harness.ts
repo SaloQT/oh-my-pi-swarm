@@ -361,6 +361,7 @@ export function useRetryFallbackHarness(): RetryFallbackHarness {
 			"openai",
 			"fireworks",
 			"google",
+			"google-ai-ultra",
 			"google-vertex",
 			"openrouter",
 			"devin",

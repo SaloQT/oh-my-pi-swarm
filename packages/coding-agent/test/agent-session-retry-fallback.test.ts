@@ -14,6 +14,7 @@ import {
 	type FetchImpl,
 	type Message,
 } from "@oh-my-pi/pi-ai";
+import { streamGoogleInteractions } from "@oh-my-pi/pi-ai/providers/google-interactions";
 import { AssistantMessageEventStream } from "@oh-my-pi/pi-ai/utils/event-stream";
 import { AsyncJobManager } from "@oh-my-pi/pi-coding-agent/async";
 import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
@@ -3476,6 +3477,45 @@ describe("AgentSession retry fallback", () => {
 		const text = developerText(contexts[1].messages.at(-1));
 		for (const fragment of reminder) expect(text).toContain(fragment);
 		expect(lastAssistant(session).content).toEqual([{ type: "text", text: `ok:${GEMINI_1_5}` }]);
+	});
+
+	it("retries a Gemini step refused after thinking with a corrective reminder instead of the identical request", async () => {
+		// The failing google-ai-ultra turn, minimised: Google accepts the request, streams thinking, then
+		// refuses the step the model generates next with an in-stream invalid_request.
+		const frame = (type: string, data: Record<string, unknown>) =>
+			`event: ${type}\ndata: ${JSON.stringify({ ...data, event_type: type })}\n\n`;
+		const refusedAfterThinking = [
+			frame("interaction.created", { interaction: { id: "", status: "in_progress", object: "interaction" } }),
+			frame("step.start", { index: 0, step: { type: "thought" } }),
+			frame("step.delta", {
+				index: 0,
+				delta: { content: { text: "**Planning the next reads**\n\n", type: "text" }, type: "thought_summary" },
+			}),
+			frame("error", { error: { message: "Request contains an invalid argument.", code: "invalid_request" } }),
+		].join("");
+		const ultra = bundled("google-ai-ultra/gemini-4-hydrogen") as Model<"google-interactions">;
+		const { session, contexts, events } = h.fallback({
+			model: ultra,
+			settings: { "retry.maxRetries": 1 },
+			agent: { convertToLlm },
+			respond: (model, { attempt, context }) =>
+				attempt === 0
+					? streamGoogleInteractions(ultra, context, {
+							apiKey: "k",
+							fetch: async () =>
+								new Response(refusedAfterThinking, { headers: { "content-type": "text/event-stream" } }),
+						})
+					: { content: [`ok:${sel(model)}`] },
+		});
+
+		await turn(session, "continue the task");
+
+		expect(events("auto_retry_start")).toHaveLength(1);
+		expect(contexts).toHaveLength(2);
+		// The resend differs from the refused request: the unsigned thinking is gone and a reminder follows.
+		expect(contexts[1].messages).toMatchObject([{ role: "user" }, { role: "developer" }]);
+		expect(developerText(contexts[1].messages.at(-1))).toContain("malformed");
+		expect(lastAssistant(session).content).toEqual([{ type: "text", text: `ok:${sel(ultra)}` }]);
 	});
 
 	it("retries a finish_reason error after partial text even when the failed tail was recreated mid-retry", async () => {
