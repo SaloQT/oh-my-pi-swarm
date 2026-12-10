@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- On Windows, a background fork auto-update no longer opens an empty console window while it installs.
 - `powershell -NoProfile -Command '…'`, `powershell -File script.ps1` and `powershell -EncodedCommand …` now run inside the bash tool instead of failing with `unknown flag`, and the PowerShell tool's help names the PowerShell version that actually runs.
 - Subagents on Windows now find Python and other programs on PATH when omp was started from PowerShell or Windows Terminal, instead of reporting "Python executable not found on PATH".
 - After omp exits mid-call, the resumed session's result for that call names the command or file it was working on and says whether it is safe to simply run again.

@@ -41,10 +41,12 @@ export async function updateFork(opts: UpdateOptions): Promise<UpdateOutcome> {
 	if (!(await Bun.file(script).exists()))
 		throw new Error("The fork installer is missing. Use the omp-update skill to restore it.");
 	opts.onProgress?.({ phase: "installing", version: revision });
+	// The detached auto-update worker has no console, so without windowsHide Windows opens an empty one for python.
 	const proc = Bun.spawn(["python", "-I", script, "--revision", revision, ...(opts.force ? ["--force"] : [])], {
 		stdin: "ignore",
 		stdout: "inherit",
 		stderr: "inherit",
+		windowsHide: true,
 	});
 	if ((await proc.exited) !== 0)
 		throw new Error("Swarm fork update failed. See the build or verification error above.");
