@@ -15,6 +15,7 @@ import { AgentLifecycleManager, type AgentLifecycleApi } from "../registry/agent
 import type { AgentSessionHandle } from "../session/agent-session-handle";
 import { SessionManager } from "../session/session-manager";
 import { isUserTurnInitiator } from "../session/messages";
+import { replayableToolCallNames } from "../session/turn-recovery";
 import type {
 	AddMemberRequest,
 	ChannelRequest,
@@ -211,20 +212,19 @@ export class SwarmRuntime implements SwarmApi {
 
 	#restore(board: BoardStore): void {
 		for (const member of board.listMembers()) {
-			if (
+			// The board records a wait while its waiter is pending; one with no waiter here was held by a
+			// process that ended mid-wait.
+			const interruptedWait =
 				(member.wakeMode !== null || member.waitSince !== null) &&
-				!this.#waiters.has(`${board.metadata.id}:${member.agentId}`)
-			)
-				board.updateMember(member.name, { wakeMode: null, waitSince: null });
+				!this.#waiters.has(`${board.metadata.id}:${member.agentId}`);
+			if (interruptedWait) board.updateMember(member.name, { wakeMode: null, waitSince: null });
 			if (member.role === "coordinator") continue;
 			const existing = this.registry.get(member.agentId);
 			if (existing) {
 				const current = conversationFile(existing);
 				if (current && member.sessionFile && current !== member.sessionFile)
 					throw new SwarmRefusal(`Agent ${member.agentId} belongs to a different conversation`);
-				continue;
-			}
-			if (member.sessionFile)
+			} else if (member.sessionFile) {
 				this.registry.registerIfAvailable(
 					{
 						id: member.agentId,
@@ -238,6 +238,28 @@ export class SwarmRuntime implements SwarmApi {
 					},
 					null,
 				);
+			} else continue;
+			if (interruptedWait && !member.killed) void this.#resumeWait(board.metadata.id, member.name, member.agentId);
+		}
+	}
+
+	/**
+	 * A member whose previous process ended while it was parked in `swarm_wait` parks again. Its revived session
+	 * closes that call as interrupted, and a retry runs the same call again (same cursor, same `mentionsOnly`)
+	 * before any model request. Only a batch of nothing but `swarm_wait` calls runs again; any other turn stays
+	 * as exit recovery left it.
+	 */
+	async #resumeWait(id: string, name: string, agentId: string): Promise<void> {
+		try {
+			if (this.#disposed || this.#closing.has(agentId) || this.registry.get(agentId)?.status === "aborted") return;
+			const session = await this.lifecycle.ensureLive(agentId);
+			if (this.#disposed || this.#closing.has(agentId) || this.board(id).member(name).killed) return;
+			if (session.isStreaming || this.#waiters.has(`${id}:${agentId}`)) return;
+			const calls = replayableToolCallNames(session.messages);
+			if (calls.length === 0 || calls.some(call => call !== "swarm_wait")) return;
+			if (!(await session.retry())) logger.debug("Swarm member had no interrupted wait to resume", { agentId });
+		} catch (error) {
+			logger.warn("Swarm member did not resume its interrupted wait", { agentId, error: String(error) });
 		}
 	}
 

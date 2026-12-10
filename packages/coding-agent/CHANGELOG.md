@@ -12,6 +12,7 @@
 - `powershell -NoProfile -Command '…'`, `powershell -File script.ps1` and `powershell -EncodedCommand …` now run inside the bash tool instead of failing with `unknown flag`, and the PowerShell tool's help names the PowerShell version that actually runs.
 - Subagents on Windows now find Python and other programs on PATH when omp was started from PowerShell or Windows Terminal, instead of reporting "Python executable not found on PATH".
 - After omp exits mid-call, the resumed session's result for that call names the command or file it was working on and says whether it is safe to simply run again.
+- Swarm members that were waiting on the board when omp closed go back to waiting when the swarm resumes, instead of stopping with "Previous OMP process exited before completing the turn" until you press F5.
 - Swarm workers and reviewers that read the board with `channel: "*"` now get every post they can see (`main`, their channels and posts that name them) instead of an error.
 - Swarm members can now run on any model you picked in swarm setup, including pinned OpenRouter routes such as `openrouter/meta/muse-ember-1.1:free@meta`, instead of being refused as "not approved" unless it matched the lead's model
 - After a "file changed between read and edit" rejection, a hashline edit renumbered from the rows that rejection printed applies on the first try instead of being refused as "never displayed".

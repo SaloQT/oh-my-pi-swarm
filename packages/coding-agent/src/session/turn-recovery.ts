@@ -285,6 +285,18 @@ function toolReplayStart(messages: readonly AgentMessage[]): number | undefined 
 	return start;
 }
 
+/**
+ * Names of the calls {@link TurnRecovery.retry} runs again from `messages`: the
+ * failed batch {@link toolReplayStart} finds. Empty when a retry would not replay
+ * a batch (it asks the model for a fresh turn instead).
+ */
+export function replayableToolCallNames(messages: readonly AgentMessage[]): string[] {
+	const start = toolReplayStart(messages);
+	const anchor = start === undefined ? undefined : messages[start - 1];
+	if (anchor?.role !== "assistant") return [];
+	return anchor.content.flatMap(block => (block.type === "toolCall" ? [block.name] : []));
+}
+
 /** Result shape shared with automatic maintenance recovery. */
 export interface RecoveryCompactionResult {
 	continuationScheduled: boolean;
