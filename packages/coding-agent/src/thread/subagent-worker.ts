@@ -107,12 +107,19 @@ function isFrame(value: unknown): value is RpcFrame {
 	return typeof value === "object" && value !== null && typeof Reflect.get(value, "t") === "string";
 }
 
+/**
+ * Subagent threads share the process environment instead of Bun's default per-worker copy. The copy
+ * is a case-sensitive object, so on Windows, where the variable is usually named `Path`,
+ * `process.env.PATH` read `undefined` in every subagent and PATH lookups (Python discovery, `$which`,
+ * LSP venv paths) found nothing.
+ */
 function spawnBunWorker(entry: URL | undefined): Worker {
-	if (entry) return new Worker(entry.href, { type: "module" });
+	const env: typeof WorkerThreads.SHARE_ENV = workerThreads().SHARE_ENV;
+	if (entry) return new Worker(entry.href, { type: "module", env });
 	const hostEntry = workerHostEntry();
 	return hostEntry
-		? new Worker(hostEntry, { type: "module", argv: [SUBAGENT_WORKER_ARG] })
-		: new Worker(new URL("./subagent-worker-entry.ts", import.meta.url).href, { type: "module" });
+		? new Worker(hostEntry, { type: "module", argv: [SUBAGENT_WORKER_ARG], env })
+		: new Worker(new URL("./subagent-worker-entry.ts", import.meta.url).href, { type: "module", env });
 }
 
 function defaultWorkerServices(): readonly ThreadService[] {

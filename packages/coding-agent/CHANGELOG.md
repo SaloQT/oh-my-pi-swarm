@@ -5,6 +5,7 @@
 ### Fixed
 
 - `powershell -NoProfile -Command '…'`, `powershell -File script.ps1` and `powershell -EncodedCommand …` now run inside the bash tool instead of failing with `unknown flag`, and the PowerShell tool's help names the PowerShell version that actually runs.
+- Subagents on Windows now find Python and other programs on PATH when omp was started from PowerShell or Windows Terminal, instead of reporting "Python executable not found on PATH".
 
 ## [19.4.10] - 2026-12-09
 

@@ -95,7 +95,7 @@ async function handlePythonSetup(flags: { json?: boolean; check?: boolean }): Pr
 
 	if (!check.pythonPath) {
 		console.error(chalk.red(`${currentTheme().symbols.symbol("status.error")} Python not found`));
-		console.error(chalk.dim("Install Python 3.8+ or set python.interpreter to its executable path"));
+		console.error(chalk.dim("Install Python 3.9+ or set python.interpreter to its executable path"));
 		process.exit(1);
 	}
 

@@ -147,6 +147,29 @@ describe("SubagentWorker", () => {
 		const event = await probed.promise;
 		expect([event.message, event.context?.body]).toEqual(["proxy-probe: done", "via http://proxied.invalid/probe"]);
 	});
+
+	it.skipIf(process.platform !== "win32")(
+		"reads PATH when Windows names it `Path`, as a PowerShell launch does",
+		async () => {
+			const value = process.env.PATH;
+			if (value === undefined) throw new Error("test needs PATH");
+			delete process.env.PATH;
+			process.env.Path = value;
+			cleanups.push(() => {
+				delete process.env.Path;
+				process.env.PATH = value;
+			});
+			const probed = Promise.withResolvers<{ context?: Record<string, unknown> }>();
+			cleanups.push(
+				logger.registerLogSink(event => {
+					if (event.message === "env-probe: done") probed.resolve(event);
+				}),
+			);
+			const worker = startWorker({ entry: new URL("../fixtures/env-probe-worker.ts", import.meta.url) });
+			await worker.ready;
+			expect((await probed.promise).context?.path).toBe(value);
+		},
+	);
 });
 
 describe("allowedSubagentWorkers", () => {
