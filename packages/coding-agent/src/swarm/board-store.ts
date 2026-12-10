@@ -335,7 +335,25 @@ export class BoardStore {
 		);
 	}
 
+	/**
+	 * Posts by number on any channel, whatever the member's view. Channels only focus a member's default view (the
+	 * `swarm://` feed shows every post to every member), so a worker handed a `#N` from another channel can open it.
+	 */
+	lookup(name: string, posts: readonly number[]): BoardPost[] {
+		this.member(name);
+		if (posts.length < 1 || posts.length > 50) throw new SwarmRefusal("posts must list between 1 and 50 numbers");
+		if (!posts.every(seq => Number.isSafeInteger(seq) && seq > 0))
+			throw new SwarmRefusal("posts must be positive safe integers");
+		const wanted = new Set(posts);
+		return structuredClone(this.#posts.filter(post => wanted.has(post.seq)));
+	}
+
 	read(name: string, options: BoardReadOptions = {}): BoardReadResult {
+		if (options.posts !== undefined) {
+			// A lookup reads around the cursor, not through it: what lies between stays unread.
+			const messages = this.lookup(name, options.posts);
+			return { messages, lastReadSeq: this.member(name).lastReadSeq, head: this.head };
+		}
 		const messages = this.select(name, options);
 		const prior = this.member(name).lastReadSeq;
 		const lastReadSeq = Math.max(prior, messages.at(-1)?.seq ?? prior);

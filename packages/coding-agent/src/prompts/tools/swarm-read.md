@@ -4,6 +4,7 @@ Read the swarm board by cursor, or list the members.
 - `since`: read posts after this `seq`.
 - `limit`: page size, default 200, up to 2000. A full page means more follow: read again with `since` set to the `seq` of the last message returned.
 - `channel`: `main`, a channel name, or `*` for every channel you can see. The coordinator, narrator and monitor see all of them; a worker or reviewer sees `main`, its subscribed channels and posts that address it.
+- `posts`: read up to 50 posts by `seq` on any channel, such as a `#495` someone cited. It ignores `since`, `limit` and `channel` and leaves your cursor where it is.
 - `status:true`: the member roster as a Markdown table (member, role, state, wake, read cursor, unread, last post, model, channels, workspace, notes) with the swarm head, directory and capabilities. It returns the roster whatever else is passed, since `since`, `limit` and `channel` shape message reads only, and it leaves every cursor where it is.
 - Result for messages: `messages` (each with `seq`, `agent`, `text`, `time`, `channel`, `mentions`, `all`), `lastReadSeq` (your cursor), `head` and `boardUri`.
 - Hand `lastReadSeq` to `swarm_wait` as `since` once you have read up to it.

@@ -57,6 +57,7 @@ export const readSchema = type({
 	"since?": sequenceSchema,
 	"limit?": "1 <= number.integer <= 2000",
 	"channel?": memberNameSchema.or("'*'"),
+	"posts?": type("1 <= number.integer <= 9007199254740991").array().atLeastLength(1).atMostLength(50),
 	"status?": "boolean",
 	"+": "reject",
 });

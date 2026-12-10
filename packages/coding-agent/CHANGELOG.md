@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Swarm members can open any post cited to them as `#N` with `swarm_read` `posts: [N]`, including posts on channels they have not joined.
+
 ### Fixed
 
 - On Windows, a background fork auto-update no longer opens an empty console window while it installs.

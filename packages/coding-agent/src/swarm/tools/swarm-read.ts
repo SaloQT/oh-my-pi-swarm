@@ -52,6 +52,7 @@ export class SwarmReadTool implements AgentTool<typeof readSchema, SwarmReadDeta
 				...(params.since !== undefined && { since: params.since }),
 				...(params.limit !== undefined && { limit: params.limit }),
 				...(params.channel !== undefined && { channel: params.channel }),
+				...(params.posts !== undefined && { posts: params.posts }),
 			};
 			const result = await runtime.read(actor, options);
 			return {

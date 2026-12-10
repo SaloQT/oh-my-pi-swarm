@@ -95,6 +95,8 @@ export interface BoardReadOptions {
 	since?: number;
 	limit?: number;
 	channel?: string;
+	/** Read these posts by `seq` on any channel (a cited `#N`); `since`, `limit` and `channel` are ignored and the cursor stays put. */
+	posts?: readonly number[];
 }
 
 export interface BoardReadResult {
