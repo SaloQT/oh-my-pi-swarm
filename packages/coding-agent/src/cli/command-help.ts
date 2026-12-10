@@ -76,6 +76,9 @@ export const galleryHelp = {
 } satisfies CommandMetadata;
 
 export const gcHelp = { description: "Run storage garbage collection" } satisfies CommandMetadata;
+export const editStatsHelp = {
+	description: "Show per-model edit failure rates and the edit mode adaptive selection picks for each",
+} satisfies CommandMetadata;
 export const ifBenchHelp = {
 	description:
 		"Benchmark instruction following and working memory: one cached thread of glyph array actions with a moving cat-sound directive",

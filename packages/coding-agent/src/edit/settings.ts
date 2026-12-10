@@ -78,6 +78,21 @@ export const cfgEditModelVariants = register({
 	default: EMPTY_STRING_RECORD,
 });
 
+/** Lets measured per-model failure rates pick between hashline and replace (see `edit/adaptive.ts`). */
+export const cfgEditAdaptive = register({
+	id: "edit.adaptive",
+	type: "boolean",
+	default: true,
+	env: "PI_EDIT_ADAPTIVE",
+	ui: {
+		tab: "files",
+		group: "Editing",
+		label: "Adaptive Edit Mode",
+		description:
+			"Pick hashline or replace per model from how often each one's edits were rejected (omp edit-stats shows the record)",
+	},
+});
+
 /** {@link cfgEditModelVariants} compiled for `matchModelPattern`; entries naming an unknown mode are dropped. */
 export const editModelVariants = cfgEditModelVariants.map(variants =>
 	compileModelPatterns(variants, normalizeEditMode),

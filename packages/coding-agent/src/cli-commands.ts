@@ -130,6 +130,11 @@ export const commands: CommandEntry[] = [
 		help: commandHelp.gcHelp,
 	},
 	{
+		name: "edit-stats",
+		load: () => import("./commands/edit-stats").then(m => m.default),
+		help: commandHelp.editStatsHelp,
+	},
+	{
 		name: "grep",
 		load: () => import("./commands/grep").then(m => m.default),
 		help: commandHelp.grepHelp,

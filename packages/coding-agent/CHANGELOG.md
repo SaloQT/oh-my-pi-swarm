@@ -7,6 +7,7 @@
 - The standalone `swarm` keyword glows like `orchestrate` and activates the native swarm coordinator for the turn.
 
 - Interactive swarms ask which available models should lead, work and review before launching the first member. The fork's Windows build checks its own source branch for updates.
+- Edit mode now adapts per model: omp records how often each model's `hashline` or `replace` edits are rejected and serves the mode that fails less (`edit.adaptive`, on by default; `omp edit-stats` shows the record and `--import` seeds it from session logs).
 
 ### Fixed
 

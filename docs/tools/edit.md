@@ -27,6 +27,17 @@ Supported modes are `hashline`, `apply_patch`, `patch`, `replace`, and `sloppy`.
 
 This page primarily documents hashline. The schema, prompt, examples, renderer, and optional Lark format switch with the mode. Models with `editPromptVariant: "compact"` receive the compact hashline prompt. In `apply_patch` custom-tool mode the wire name is `apply_patch`; a Codex-style shell call (`apply_patch <<'EOF' … EOF`, or the patch quoted) reaches the same internal tool when no `apply_patch` program is on `PATH`. The tool is strict, essential, and uses exclusive concurrency.
 
+#### Adaptive selection
+
+For settings-derived `hashline`, `edit.adaptive` (default on, `PI_EDIT_ADAPTIVE`) lets measured failure rates overrule that family table. Each finished `edit` call records whether the mode's own contract rejected it (`parse`, `no_match`, `unseen_lines`, `stale_tag`, and the other anchor errors; I/O, plan-mode, and no-op results are not counted) in `edit-stats.db` under the agent directory. The first time a model is used in a process, omp scores `hashline` and `replace` for it (failures smoothed toward the rate other models see) and keeps the result for the rest of the process, so the tool schema, prompt, and read anchors never change mid-session.
+
+- A model keeps the family default until it has 12 edits on record, and a default that fails less than about 8% of the time is never replaced.
+- A mode the model has never run is only tried after the default has failed at least 3 times, and it must score at most 75% of the default's rate.
+- `edit.modelVariants`, `PI_EDIT_VARIANT`, `PI_STRICT_EDIT_MODE`, and any non-`hashline` `edit.mode` bypass this entirely.
+- Only the newest 200 edits per model and mode count, and records older than 90 days are dropped, so a model upgrade re-balances on its own.
+
+`omp edit-stats` prints the record and the mode each model would get (`--json` for scripts). `omp edit-stats --import` backfills it from existing session logs (`--days N`, default 90) and is safe to repeat.
+
 ## `magic` mode
 
 `edit.mode: magic` (or `PI_EDIT_VARIANT=magic`) keeps the `edit` tool but changes its contract: the payload describes the changes in words, one section per file, and an auxiliary model writes each file's patch. `edit.modelVariants` cannot select it. Source: `packages/coding-agent/src/edit/magic.ts`; model-facing prompt: `packages/coding-agent/src/prompts/tools/magic-edit.md`.

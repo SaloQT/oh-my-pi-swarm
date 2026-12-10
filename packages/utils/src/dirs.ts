@@ -1076,6 +1076,16 @@ export function getTranscriptIndexDbPath(agentDir?: string): string {
 	return dirs.agentSubdir(agentDir, "transcripts.db", "data");
 }
 
+/**
+ * Get the path to edit-stats.db (per-model edit tool outcomes that drive adaptive edit-mode selection).
+ * Honors `OMP_EDIT_STATS_DB` so tests and operators can isolate the store.
+ */
+export function getEditStatsDbPath(agentDir?: string): string {
+	const override = process.env.OMP_EDIT_STATS_DB;
+	if (override) return override;
+	return dirs.agentSubdir(agentDir, "edit-stats.db", "data");
+}
+
 /** Get the path to models.db (model cache database). */
 export function getModelDbPath(agentDir?: string): string {
 	return dirs.agentSubdir(agentDir, "models.db", "data");
