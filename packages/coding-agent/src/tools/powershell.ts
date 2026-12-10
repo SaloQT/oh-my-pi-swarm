@@ -4,7 +4,12 @@ import type { OutputMeta } from "./output-meta-format";
 import { ToolError } from "./tool-errors";
 import { prompt } from "@oh-my-pi/pi-utils";
 import * as fs from "node:fs";
-import { POWERSHELL_ARGS, resolvePowerShellHost } from "../exec/powershell";
+import {
+	POWERSHELL_ARGS,
+	parsePowerShellCommandLine,
+	powerShellEdition,
+	resolvePowerShellHost,
+} from "../exec/powershell";
 import powershellDescription from "../prompts/tools/powershell.md" with { type: "text" };
 import type { ToolSession } from ".";
 import { resolveToCwd } from "./path-utils";
@@ -51,20 +56,29 @@ export class PowerShellTool implements AgentTool<typeof powershellSchema, PowerS
 	readonly name = "powershell";
 	readonly approval = "exec" as const;
 	readonly label = "PowerShell";
-	readonly summary = "Run a PowerShell command through pwsh.exe (Windows)";
+	readonly summary = "Run a PowerShell command (Windows)";
 	readonly description: string;
 	readonly parameters = powershellSchema;
 	readonly strict = true;
 	readonly loadMode = "discoverable";
 
-	constructor(private readonly session: ToolSession) {
-		this.description = prompt.render(powershellDescription);
+	constructor(
+		private readonly session: ToolSession,
+		host: string,
+	) {
+		this.description = prompt.render(powershellDescription, powerShellEdition(host));
 	}
 
 	/** PowerShell is a Windows-only surface, and only when a host exists. */
 	static createIf(session: ToolSession): PowerShellTool | null {
 		if (process.platform !== "win32") return null;
-		return resolvePowerShellHost() ? new PowerShellTool(session) : null;
+		const host = resolvePowerShellHost();
+		return host ? new PowerShellTool(session, host) : null;
+	}
+
+	/** `powershell -NoProfile -Command '…'` and the other `powershell.exe` forms, typed as a bash tool command. */
+	nativeCommandLine(argv: readonly string[], context: { cwd: string; stdin: string }): PowerShellParams | undefined {
+		return parsePowerShellCommandLine(argv, context);
 	}
 
 	async execute(

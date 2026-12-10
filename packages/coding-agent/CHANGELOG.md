@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `powershell -NoProfile -Command '…'`, `powershell -File script.ps1` and `powershell -EncodedCommand …` now run inside the bash tool instead of failing with `unknown flag`, and the PowerShell tool's help names the PowerShell version that actually runs.
+
 ## [19.4.10] - 2026-12-09
 
 ### Breaking Changes

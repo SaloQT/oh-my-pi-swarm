@@ -1754,6 +1754,7 @@ const CAPTURE_ADVERTISED_KEYS = [
 const CAPTURE_DROPPED_KEYS = [
 	"execute",
 	"servesToolCommandLine",
+	"nativeCommandLine",
 	"openArgStream",
 	"docTopics",
 	"effect",

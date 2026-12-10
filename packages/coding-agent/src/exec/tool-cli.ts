@@ -27,6 +27,14 @@ export interface ToolCliDefinition {
 	name: string;
 	description?: string;
 	schema: unknown;
+	/**
+	 * Parses a command line written for the native program this command shadows; `undefined` leaves it
+	 * to the schema-derived parser, and a thrown error becomes a usage error.
+	 */
+	nativeCommandLine?: (
+		argv: readonly string[],
+		context: { cwd: string; stdin: string },
+	) => Record<string, unknown> | undefined;
 }
 
 /** Host that supplies live tool definitions and executes parsed calls. */
@@ -849,6 +857,16 @@ export function requestsToolHelp(argv: readonly string[]): boolean {
 	return false;
 }
 
+/** Arguments from the definition's native command-line parser, or `undefined` when it declines the line. */
+function nativeToolArgs(definition: ToolCliDefinition, request: ToolCliRequest): Record<string, unknown> | undefined {
+	if (!definition.nativeCommandLine) return undefined;
+	try {
+		return definition.nativeCommandLine(request.argv, { cwd: request.cwd, stdin: request.stdin });
+	} catch (error) {
+		throw new ToolCliUsageError(error instanceof Error ? error.message : String(error));
+	}
+}
+
 /** Execute one tool command invocation against a live host. */
 export async function runToolCli(
 	request: ToolCliRequest,
@@ -858,15 +876,17 @@ export async function runToolCli(
 	const name = request.name;
 	const argv = request.argv;
 	try {
-		if (requestsToolHelp(argv)) {
-			return { stdout: renderToolHelp(await host.definition(name)), stderr: "", exitCode: 0 };
-		}
 		const definition = await host.definition(name);
-		const args = await parseToolArgs(definition.schema, argv, {
-			cwd: request.cwd,
-			stdin: request.stdin,
-			signal,
-		});
+		// A native command line owns its arguments, so `-h` inside a script does not ask for help.
+		let args = nativeToolArgs(definition, request);
+		if (!args) {
+			if (requestsToolHelp(argv)) return { stdout: renderToolHelp(definition), stderr: "", exitCode: 0 };
+			args = await parseToolArgs(definition.schema, argv, {
+				cwd: request.cwd,
+				stdin: request.stdin,
+				signal,
+			});
+		}
 		if (hasProtocolIntent(definition.schema)) args.i = `Invoking ${name}`;
 		return await host.call(name, args);
 	} catch (error) {

@@ -1160,6 +1160,16 @@ export interface AgentTool<
 	 */
 	servesToolCommandLine?(command: string): boolean;
 	/**
+	 * Arguments for a tool command written in the command-line syntax of the native program its name
+	 * shadows (`powershell -NoProfile -Command …`). `cwd` is the shell's directory; `stdin` is filled
+	 * only when argv holds a bare `-`. Return `undefined` to leave the line to the schema-derived
+	 * parser; a thrown error is reported as a usage error.
+	 */
+	nativeCommandLine?(
+		argv: readonly string[],
+		context: { cwd: string; stdin: string },
+	): Record<string, unknown> | undefined;
+	/**
 	 * On-demand documentation topics (`topic → markdown`), readable as
 	 * `help://<tool>/<topic>`. Lets a tool keep large sub-surfaces out of its
 	 * description and advertise only a one-line pointer per topic.

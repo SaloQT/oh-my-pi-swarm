@@ -175,7 +175,13 @@ export function createToolCommandHandler(options: {
 		let dispatch: ToolCommandDispatch | undefined;
 		const host: ToolCliHost = {
 			async definition() {
-				return { name: tool.name, description: tool.description, schema: toolWireSchema(tool) };
+				const nativeCommandLine = tool.nativeCommandLine?.bind(tool);
+				return {
+					name: tool.name,
+					description: tool.description,
+					schema: toolWireSchema(tool),
+					...(nativeCommandLine && { nativeCommandLine }),
+				};
 			},
 			async call(_name, args) {
 				throwIfAborted(signal);
