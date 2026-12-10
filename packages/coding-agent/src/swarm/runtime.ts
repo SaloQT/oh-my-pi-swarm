@@ -4,12 +4,17 @@ import * as path from "node:path";
 import { isMainThread } from "node:worker_threads";
 import * as logger from "@oh-my-pi/pi-utils/logger";
 import type { Model } from "@oh-my-pi/pi-ai";
+import { providerAccountBlockReason } from "@oh-my-pi/pi-ai/error";
 import { AUTO_THINKING } from "../thinking/levels";
 import type { ConfiguredThinkingLevel } from "../utils/render-utils";
 import { getAgentDir, prompt } from "@oh-my-pi/pi-utils";
 import { formatModelStringWithRouting } from "../config/model-resolver";
+import { MAX_THINKING_SUFFIX_OPTIONS, splitThinkingSuffix } from "../config/model-selector";
 import { IrcBus, type IrcBusApi } from "../irc/bus";
 import memberBriefTemplate from "../prompts/system/swarm-member.md" with { type: "text" };
+import modelRefusedTemplate from "../prompts/system/swarm-model-refused.md" with { type: "text" };
+import providerBlockTemplate from "../prompts/system/swarm-provider-block.md" with { type: "text" };
+import { rpcSync } from "../thread/rpc";
 import { AgentRegistry, type AgentRef, type AgentRegistryApi } from "../registry/agent-registry";
 import { AgentLifecycleManager, type AgentLifecycleApi } from "../registry/agent-lifecycle";
 import type { AgentSessionHandle } from "../session/agent-session-handle";
@@ -20,6 +25,7 @@ import type {
 	AddMemberRequest,
 	ChannelRequest,
 	PrepareSwarmMember,
+	RefusedSwarmModel,
 	ScheduleParams,
 	SwarmScheduleResult,
 	SwarmActor,
@@ -37,6 +43,7 @@ import { SWARM_WAIT_DISCONNECTED } from "./api";
 import {
 	getSwarmMemberContext,
 	type PreparedSwarmMember,
+	setSwarmModelRefusalLookup,
 	SWARM_MEMBER_AGENT,
 	type SwarmMemberOutcome,
 } from "./context";
@@ -76,12 +83,36 @@ function conversationFile(ref: AgentRef | undefined): string | null | undefined 
 	return ref?.session?.sessionFile ?? ref?.sessionFile;
 }
 
+/** The refusal every swarm gate gives for a model a provider refused this account on. */
+export function swarmModelRefusal(refused: RefusedSwarmModel): string {
+	return prompt.render(modelRefusedTemplate, { model: refused.model, member: refused.member, reason: refused.reason });
+}
+
+/** The exact identity a member's model names: board models carry an optional `:<thinking level>` suffix. */
+function modelIdentity(model: string): string {
+	return splitThinkingSuffix(model, -1, MAX_THINKING_SUFFIX_OPTIONS).base;
+}
+
 export class SwarmRuntime implements SwarmApi {
 	static #global: SwarmRuntime | undefined;
 	static #installed: SwarmApi | undefined;
 
 	static global(): SwarmApi {
 		return SwarmRuntime.#installed ?? SwarmRuntime.local();
+	}
+
+	/**
+	 * Why swarm `id` refuses the exact identity `model`, for cold revival of its members. Reads this thread's
+	 * runtime without starting one; undefined when none runs or nothing refused that identity.
+	 */
+	static modelRefusal(id: string, model: string): string | undefined {
+		const runtime = SwarmRuntime.#installed instanceof SwarmRuntime ? SwarmRuntime.#installed : SwarmRuntime.#global;
+		const refused = runtime ? runtime.#refusedModel(id, model) : undefined;
+		return refused && swarmModelRefusal(refused);
+	}
+
+	static {
+		setSwarmModelRefusalLookup((id, model) => SwarmRuntime.modelRefusal(id, model));
 	}
 
 	/** Main-thread consumers that inspect the live store, including the board overlay. */
@@ -108,6 +139,10 @@ export class SwarmRuntime implements SwarmApi {
 	readonly #closing = new Set<string>();
 	readonly #limits = new Map<string, number>();
 	readonly #quota = new Set<string>();
+	/** Per swarm, the exact model identities a provider refused this account on, kept for the life of the process. */
+	readonly #refusedModels = new Map<string, Map<string, RefusedSwarmModel>>();
+	/** Members whose last turn stopped on a refused model; switching them to another model resumes that turn. */
+	readonly #refusedMembers = new Set<string>();
 	readonly #waiters = new Map<string, PendingSwarmWait>();
 	readonly #activeLaunches = new Set<string>();
 	readonly #sessionObservers = new Map<string, { session: AgentSessionHandle; unsubscribe: () => void }>();
@@ -201,8 +236,9 @@ export class SwarmRuntime implements SwarmApi {
 				last?.role === "assistant" && last.stopReason === "error"
 					? (last.errorMessage ?? "Model request failed")
 					: undefined;
+			const identity = session.model ? formatModelStringWithRouting(session.model) : undefined;
 			queueMicrotask(() => {
-				void this.#settled(board.metadata.id, name, { error }).catch(error => {
+				void this.#settled(board.metadata.id, name, { error, modelIdentity: identity }).catch(error => {
 					logger.error("Swarm wake outcome failed", { agentId: member.agentId, error: String(error) });
 				});
 			});
@@ -346,9 +382,24 @@ export class SwarmRuntime implements SwarmApi {
 		return ref?.status === "running" ? "working" : "stopped";
 	}
 
+	/** The refusal on the identity `model` names, bare or with its thinking level, in swarm `id`. */
+	#refusedModel(id: string, model: string): RefusedSwarmModel | undefined {
+		const refused = this.#refusedModels.get(id);
+		return refused?.get(model) ?? refused?.get(modelIdentity(model));
+	}
+
+	/** {@link swarmModelRefusal} lookup a member launch checks before every request, synchronous from worker threads. */
+	#refusalLookup(id: string): (identity: string) => string | undefined {
+		return rpcSync((identity: string) => {
+			const refused = this.#refusedModel(id, identity);
+			return refused && swarmModelRefusal(refused);
+		});
+	}
+
 	snapshot(id: string): SwarmControlResult {
 		const board = this.board(id);
 		const posts = board.posts();
+		const refusedModels = [...(this.#refusedModels.get(id)?.values() ?? [])];
 		return {
 			id,
 			title: board.title,
@@ -356,6 +407,7 @@ export class SwarmRuntime implements SwarmApi {
 			dir: board.dir,
 			capabilities: structuredClone(board.capabilities),
 			boardUri: board.boardUri,
+			...(refusedModels.length ? { refusedModels: structuredClone(refusedModels) } : {}),
 			members: board.listMembers().map(member => {
 				const waiting = this.#waiters.get(`${id}:${member.agentId}`);
 				return {
@@ -449,6 +501,9 @@ export class SwarmRuntime implements SwarmApi {
 				(coordinatorModel
 					? `${formatModelStringWithRouting(coordinatorModel)}${coordinatorRef.session?.thinkingLevel ? `:${coordinatorRef.session.thinkingLevel}` : ""}`
 					: coordinator.model);
+			// Before any workspace exists; the launch's own approval check also catches another spelling of it.
+			const refused = this.#refusedModel(actor.id, model);
+			if (refused) throw new SwarmRefusal(swarmModelRefusal(refused));
 			let forkFrom: string | undefined;
 			if (request.fork) {
 				const source = board.member(request.fork);
@@ -500,6 +555,7 @@ export class SwarmRuntime implements SwarmApi {
 							brief,
 							model,
 							approvedModels: picked?.approved,
+							refusedModel: this.#refusalLookup(actor.id),
 							coordinatorModel: coordinatorModel
 								? formatModelStringWithRouting(coordinatorModel)
 								: coordinator.model,
@@ -594,9 +650,26 @@ export class SwarmRuntime implements SwarmApi {
 		const ref = this.registry.get(member.agentId);
 		const file = conversationFile(ref);
 		if (file && member.sessionFile && file !== member.sessionFile) return;
-		const error = outcome.error && /RESOURCE_EXHAUSTED|\b429\b|quota/i.test(outcome.error) ? "quota" : outcome.error;
+		const identity = outcome.modelIdentity ?? modelIdentity(member.model);
+		const blockReason = outcome.error === undefined ? undefined : providerAccountBlockReason(outcome.error);
+		// Either the provider refused the account just now, or the swarm's own gate refused a model it already recorded.
+		const refusedTurn =
+			blockReason !== undefined || (outcome.error !== undefined && this.#refusedModel(id, identity) !== undefined);
+		const error =
+			!refusedTurn && outcome.error && /RESOURCE_EXHAUSTED|\b429\b|quota/i.test(outcome.error)
+				? "quota"
+				: outcome.error;
 		if (error === "quota") this.#quota.add(member.agentId);
 		else this.#quota.delete(member.agentId);
+		if (refusedTurn) this.#refusedMembers.add(member.agentId);
+		else this.#refusedMembers.delete(member.agentId);
+		let announce: RefusedSwarmModel | undefined;
+		if (blockReason !== undefined && !this.#refusedModel(id, identity)) {
+			announce = { model: identity, member: name, reason: blockReason };
+			let refused = this.#refusedModels.get(id);
+			if (!refused) this.#refusedModels.set(id, (refused = new Map()));
+			refused.set(identity, announce);
+		}
 		board.updateMember(name, {
 			sessionFile: file ?? member.sessionFile,
 			...(outcome.model ? { model: outcome.model } : {}),
@@ -609,7 +682,34 @@ export class SwarmRuntime implements SwarmApi {
 			if (current === ref && current.session === session && current.status === "idle")
 				await this.lifecycle.park(member.agentId);
 		}
+		if (announce) await this.#announceRefusal(id, name, announce);
 		this.notify({ type: "members", swarmId: id });
+	}
+
+	/** Post the provider's refusal to the coordinator as the member, naming the other members assigned to that model. */
+	async #announceRefusal(id: string, name: string, refused: RefusedSwarmModel): Promise<void> {
+		const board = this.board(id);
+		const others = board
+			.listMembers()
+			.filter(
+				other =>
+					other.name !== name &&
+					other.role !== "coordinator" &&
+					!other.killed &&
+					this.#refusedModel(id, other.model) === refused,
+			)
+			.map(other => other.name);
+		const text = prompt.render(providerBlockTemplate, {
+			member: name,
+			model: refused.model,
+			reason: refused.reason,
+			others: others.join(", "),
+		});
+		try {
+			await this.post({ id, name, agentId: board.member(name).agentId }, text);
+		} catch (error) {
+			logger.warn("Swarm provider refusal was not posted", { swarmId: id, member: name, error: String(error) });
+		}
 	}
 
 	async kill(actor: SwarmActor, name: string): Promise<SwarmControlResult> {
@@ -728,6 +828,9 @@ export class SwarmRuntime implements SwarmApi {
 			const target = name ?? actor.name;
 			const member = board.member(target);
 			if (member.killed) throw new SwarmRefusal(`Member ${target} is killed`);
+			const identity = formatModelStringWithRouting(model);
+			const refused = this.#refusedModel(actor.id, identity);
+			if (refused) throw new SwarmRefusal(swarmModelRefusal(refused));
 			const own = target === actor.name;
 			if (actor.name !== "coordinator" && !own && member.owner !== actor.name)
 				throw new SwarmRefusal(
@@ -736,8 +839,10 @@ export class SwarmRuntime implements SwarmApi {
 			// The caller's own turn is the one running; its next request uses the new model.
 			if (!own && this.#memberState(member, actor.id) === "working")
 				throw new SwarmRefusal(`Member ${target} is working; wait until it parks before changing model`);
-			const resume = !own && member.error === "quota" && !this.#waiters.has(`${actor.id}:${member.agentId}`);
-			const identity = formatModelStringWithRouting(model);
+			const resume =
+				!own &&
+				(member.error === "quota" || this.#refusedMembers.has(member.agentId)) &&
+				!this.#waiters.has(`${actor.id}:${member.agentId}`);
 			if (this.lifecycle.isParking(member.agentId)) await this.lifecycle.park(member.agentId);
 			const ref = this.registry.get(member.agentId);
 			if (ref?.session) await ref.session.setModelTemporary(model, thinkingLevel);
@@ -766,14 +871,15 @@ export class SwarmRuntime implements SwarmApi {
 				error: undefined,
 			});
 			this.#quota.delete(member.agentId);
+			this.#refusedMembers.delete(member.agentId);
 			this.notify({ type: "members", swarmId: actor.id });
-			if (resume) void this.#resumeAfterQuota(actor.id, target, member.agentId);
+			if (resume) void this.#resumeAfterModelSwitch(actor.id, target, member.agentId);
 			return this.snapshot(actor.id);
 		});
 	}
 
-	/** A member whose turn failed on quota picks that turn up again on its newly selected model. */
-	async #resumeAfterQuota(id: string, name: string, agentId: string): Promise<void> {
+	/** A member whose turn failed on quota or a refused model picks that turn up again on its newly selected model. */
+	async #resumeAfterModelSwitch(id: string, name: string, agentId: string): Promise<void> {
 		try {
 			if (this.#disposed || this.#closing.has(agentId)) return;
 			const session = await this.lifecycle.ensureLive(agentId);
@@ -861,10 +967,16 @@ export class SwarmRuntime implements SwarmApi {
 				targets.map(async (member): Promise<SwarmDeliveryReceipt> => {
 					const ref = this.registry.get(member.agentId);
 					let error: string | undefined;
+					const refused =
+						member.role !== "coordinator" && !ref?.session
+							? this.#refusedModel(actor.id, member.model)
+							: undefined;
 					if (member.killed || this.#closing.has(member.agentId))
 						error = `Member ${member.name} is killed or closing`;
 					else if (member.sessionFile && (conversationFile(ref) ?? member.sessionFile) !== member.sessionFile)
 						error = `Member ${member.name}'s conversation is not active in the native registry`;
+					// A stopped member is not revived onto a refused model; the post stays on the board for later.
+					else if (refused) error = swarmModelRefusal(refused);
 					if (error) return { name: member.name, to: member.agentId, outcome: "failed", error };
 					try {
 						const receipt = await (this.bus ?? IrcBus.global()).send({
@@ -922,7 +1034,15 @@ export class SwarmRuntime implements SwarmApi {
 			?.listMembers()
 			.find(candidate => candidate.name === actor.name && candidate.agentId === actor.agentId);
 		const ref = this.registry.get(actor.agentId);
-		if (!member || member.killed || member.error === "quota" || !ref || ref.status === "aborted") return false;
+		if (
+			!member ||
+			member.killed ||
+			member.error === "quota" ||
+			this.#refusedModel(actor.id, member.model) ||
+			!ref ||
+			ref.status === "aborted"
+		)
+			return false;
 		const current = conversationFile(ref);
 		if (member.sessionFile && current && member.sessionFile !== current) return false;
 		// A board whose console moved to another transcript keeps its schedules quiet until the console returns.

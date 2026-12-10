@@ -73,6 +73,12 @@ export interface PerCallModelGrants {
 	 * swarm's model picker. Each grants on its own, independent of the parent's model.
 	 */
 	swarmModels?: readonly string[];
+	/**
+	 * Why the member's swarm refuses an exact identity, because a provider refused this account on it earlier in
+	 * the process; undefined when it does not. Read on every check, ahead of every grant and the decision cache,
+	 * so a refusal recorded after spawn stops the next request.
+	 */
+	refusedModel?: (identity: string) => string | undefined;
 	/** Spawn-time selector preferences; unrelated later model usage cannot change a grant. */
 	matchPreferences?: ModelMatchPreferences;
 }
@@ -345,6 +351,8 @@ export function assertPerCallModelApproved(
 	registry: ApprovalRegistry,
 ): void {
 	const target = formatModelStringWithRouting(model);
+	const refusal: unknown = grants.refusedModel?.(target);
+	if (typeof refusal === "string") throw new PerCallModelError(refusal);
 	let cache = decisionCache.get(grants);
 	if (!cache || !isCurrent(cache, grants.settings, registry)) {
 		cache = {

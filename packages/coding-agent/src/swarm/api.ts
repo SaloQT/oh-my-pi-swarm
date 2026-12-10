@@ -133,7 +133,19 @@ export interface SwarmActor {
 	agentId: string;
 }
 
+/** A model a provider refused this account on; the swarm starts, revives and re-models no member onto it for the rest of the process. */
+export interface RefusedSwarmModel {
+	/** Exact identity (`provider/id@upstream`). */
+	model: string;
+	/** Member whose request the provider refused. */
+	member: string;
+	/** The provider's own words. */
+	reason: string;
+}
+
 export interface SwarmControlResult extends SwarmSnapshot {
+	/** Present once a provider refused this account on a member's model. */
+	refusedModels?: RefusedSwarmModel[];
 	added?: string[];
 	killed?: string[];
 	channels?: Record<string, SwarmChannel>;

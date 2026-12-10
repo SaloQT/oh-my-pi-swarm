@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { logger } from "@oh-my-pi/pi-utils";
-import { getSwarmMemberContext, SWARM_MEMBER_AGENT } from "../swarm/context";
+import { getSwarmMemberContext, SWARM_MEMBER_AGENT, swarmModelRefusalFor } from "../swarm/context";
 import { readSwarmModels } from "../swarm/model-choices";
 import { MAIN_AGENT_RULE_NAME, SUB_AGENT_RULE_NAME } from "../capability/rule";
 import type { EffectiveExtensionRoots } from "../capability/types";
@@ -132,6 +132,11 @@ export interface PersistedReviveSpec {
 	readonly enableLsp: boolean;
 	readonly eventBus: EventBus | undefined;
 	readonly subagentEventBus: EventBus | undefined;
+	/**
+	 * Why a swarm refuses an exact model identity ({@link swarmModelRefusalFor}): a main-thread function a
+	 * worker calls synchronously. A revived swarm member is held to it at revive time and before every request.
+	 */
+	readonly refusedSwarmModel?: (swarmId: string, identity: string) => string | undefined;
 }
 
 /**
@@ -247,6 +252,7 @@ export function createPersistedSubagentReviverFactory(
 				enableLsp: ctx.enableLsp,
 				eventBus: ctx.eventBus,
 				subagentEventBus: ctx.subagentEventBus,
+				refusedSwarmModel: rpcSync((swarmId: string, identity: string) => swarmModelRefusalFor(swarmId, identity)),
 			};
 			// Worker mode: a revival is placed like a fresh spawn (main thread or a worker).
 			const pool = subagentWorkerPool(ctx.settings);
@@ -361,6 +367,11 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 				rootFile && swarmMember
 					? readSwarmModels(spec.settings.getAgentDir(), rootFile, swarmMember.id)?.approved
 					: undefined;
+			const refusedSwarmModel = spec.refusedSwarmModel;
+			const refusedModel =
+				rootFile && swarmMember && refusedSwarmModel
+					? (identity: string) => refusedSwarmModel(swarmMember.id, identity)
+					: undefined;
 			// One grants object per live parent model keeps approval decisions cached across requests.
 			const grantsByParentModel = new Map<string | undefined, PerCallModelGrants>();
 			const grantsFor = (parentModelPattern: string | undefined): PerCallModelGrants => {
@@ -374,6 +385,7 @@ export async function revivePersistedSubagent(spec: PersistedReviveSpec, expecte
 						agentRemoved: configuredAgent === undefined,
 						parentModelPattern,
 						swarmModels,
+						refusedModel,
 						matchPreferences,
 					};
 					grantsByParentModel.set(parentModelPattern, grants);

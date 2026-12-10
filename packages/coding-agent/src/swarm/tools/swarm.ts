@@ -27,7 +27,7 @@ import {
 } from "../api";
 import { readSwarmModels, saveSwarmModels, type SwarmModelChoices } from "../model-choices";
 import { chooseSwarmModels } from "../model-picker";
-import { SwarmRuntime } from "../runtime";
+import { SwarmRuntime, swarmModelRefusal } from "../runtime";
 import { SwarmRefusal } from "../types";
 import { getSwarmCaller } from "./session";
 
@@ -182,6 +182,11 @@ export class SwarmTool implements AgentTool<typeof controlSchema, SwarmToolDetai
 						swarmModels: coordinator.sessionFile
 							? readSwarmModels(caller.agentDir, coordinator.sessionFile, actor.id)?.approved
 							: undefined,
+						// `models` leaves out what the provider refused; `model` refuses it with the same text the runtime gives.
+						refusedModel: identity => {
+							const refused = initial.refusedModels?.find(entry => entry.model === identity);
+							return refused && swarmModelRefusal(refused);
+						},
 					};
 					if (params.action === "models") {
 						const models: Array<{ model: string; name: string }> = [];

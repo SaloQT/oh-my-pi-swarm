@@ -1,0 +1,1 @@
+Model {{model}} is refused in this swarm: the provider refused this account when {{member}} used it ("{{reason}}"). No member starts, revives or switches onto it until omp restarts. Choose another approved model with `swarm{action:"model", name, model}` (`swarm{action:"models"}` lists them), or ask the user.

@@ -1126,7 +1126,12 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		const request: StructuredSubagentRequest = {
 			session: { ...this.session, cwd: plan.cwd },
 			invocationKind: "task",
-			modelSurface: { kind: "swarm", coordinatorModel: plan.coordinatorModel, approvedModels: plan.approvedModels },
+			modelSurface: {
+				kind: "swarm",
+				coordinatorModel: plan.coordinatorModel,
+				approvedModels: plan.approvedModels,
+				refusedModel: plan.refusedModel,
+			},
 			agent: SWARM_MEMBER_AGENT,
 			assignment: plan.brief,
 			perCallModel: plan.model,
@@ -1160,6 +1165,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 					async execution => {
 						await onSettled({
 							model: execution.result.resolvedModel,
+							modelIdentity: execution.result.resolvedModelIdentity,
 							error:
 								execution.result.error ?? (execution.result.exitCode !== 0 ? "Member task failed" : undefined),
 						});

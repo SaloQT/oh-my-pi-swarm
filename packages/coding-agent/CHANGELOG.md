@@ -18,6 +18,7 @@
 - After a "file changed between read and edit" rejection, a hashline edit renumbered from the rows that rejection printed applies on the first try instead of being refused as "never displayed".
 - Hashline edits numbered from a bash `grep -n`, `cat -n` or `sed -n 'A,Bp'` printout of the file now apply on the first try instead of being refused as "never displayed"; each printed line is checked against the file before it counts.
 - A hashline `PUT` that rewrites only the first line of a multi-line statement is now rejected with the lines it left behind and the range to resend (for example `PUT 94.=96:`), instead of an unclear "selected boundary row" message.
+- When a provider refuses your account on a swarm member's model (such as OpenRouter's `user_blocked`), the coordinator is told on the board which member stopped, on which model and why, and the swarm stops starting, reviving or switching members onto that model until omp restarts; switching a stopped member to another model with `swarm{action:"model"}` picks its work back up.
 
 ## [19.4.10] - 2026-12-09
 

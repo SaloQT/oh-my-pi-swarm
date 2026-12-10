@@ -129,8 +129,16 @@ export interface StructuredSubagentIdentity {
 export interface StructuredSubagentRequest {
 	session: ToolSession;
 	invocationKind: "task" | "eval";
-	/** Native frontend whose setting exposes this exact model selector; model grants remain shared. */
-	modelSurface?: { kind: "swarm"; coordinatorModel: string; approvedModels?: readonly string[] };
+	/**
+	 * Native frontend whose setting exposes this exact model selector; model grants remain shared. A swarm also
+	 * names the identities it refuses ({@link PerCallModelGrants.refusedModel}).
+	 */
+	modelSurface?: {
+		kind: "swarm";
+		coordinatorModel: string;
+		approvedModels?: readonly string[];
+		refusedModel?: (identity: string) => string | undefined;
+	};
 	assignment: string;
 	/** Seed a member from persisted conversation history. */
 	forkFrom?: string;
@@ -440,6 +448,7 @@ function preflightPerCallModel(
 		agentSource: agent.source,
 		parentModelPattern: request.modelSurface?.coordinatorModel ?? parentModelPattern,
 		swarmModels: request.modelSurface?.approvedModels,
+		refusedModel: request.modelSurface?.refusedModel,
 		matchPreferences: structuredClone(getModelMatchPreferences(settings.grantAuthority())),
 	};
 	// A cold registry is checked again in the executor once models are loaded.
