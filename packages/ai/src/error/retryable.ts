@@ -5,6 +5,7 @@ import {
 	CODEX_HTTP_BODY_READ_ERROR_PATTERN,
 	Flag,
 	is,
+	isProviderAccountBlock,
 	isRetryableStreamEnvelopeError,
 	isTransientStreamDropError,
 	isTransientStreamParseError,
@@ -53,6 +54,8 @@ function isTransientTransportMessage(message: string): boolean {
  */
 export function isProviderRetryableError(error: unknown): boolean {
 	if (!(error instanceof Error)) return false;
+	// A refused account fails identically on replay, whatever a gateway's retry header says.
+	if (isProviderAccountBlock(error)) return false;
 	if (isUsageLimit(error)) return false;
 	if (
 		"errorId" in error &&

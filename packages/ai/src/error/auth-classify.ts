@@ -9,6 +9,7 @@ import {
 	isClientAccessDisabledMessage,
 	isOAuthExpiry,
 	isOpenCodeFreeTierGateMessage,
+	isProviderAccountBlock,
 	isUsageLimit,
 	status,
 } from "./flags";
@@ -107,6 +108,9 @@ export function isAuthRetryableError(error: unknown): boolean {
 	// The provider switched off omp's own client: every account and every fresh
 	// token fails identically, so refresh and rotation only burn requests.
 	if (isClientAccessDisabledMessage(message)) return false;
+	// The provider refused the account itself: a fresh token asks the same question, and omp does
+	// not move the work to another account to get around the refusal.
+	if (isProviderAccountBlock(error)) return false;
 	if (isUsageLimit(error)) return true;
 	if (isAccountPolicyError(error)) return true;
 	if (isInvalidatedOAuthTokenError(error)) return true;

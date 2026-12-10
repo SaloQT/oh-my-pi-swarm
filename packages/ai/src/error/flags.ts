@@ -273,6 +273,77 @@ const GOOGLE_AI_PLAN_REQUIRED_PATTERN = /\brequires an active Google AI\b[^\n]{0
 export const ANTHROPIC_ACCOUNT_POLICY_PATTERN =
 	/\b(?:oauth_not_allowed_for_organization|permission_error)\b|\bOAuth authentication is currently not allowed for this organization\b/i;
 
+/**
+ * A provider refusing the account itself rather than one request: OpenRouter relays an upstream's 403
+ * `user_blocked` ("Your access has been restricted due to repeated policy violations."), and a 403
+ * `permission_error` that says the access or account is restricted, blocked, suspended or banned.
+ * The same request fails the same way on replay, a refreshed token changes nothing, and omp does
+ * not move the work to another account to get around the refusal, so nothing retries, refreshes or
+ * rotates it (see {@link providerAccountBlockReason}).
+ */
+const PROVIDER_ACCOUNT_BLOCK_CODE_PATTERN = /\buser_blocked\b/i;
+const PERMISSION_ERROR_PATTERN = /\bpermission_error\b/i;
+const ACCOUNT_BLOCK_WORDING_PATTERN = /\b(?:access|account)\b[^\n.]{0,40}?\b(?:restricted|blocked|suspended|banned)\b/i;
+
+/** The provider's message inside an error body: a relayed upstream body (`error.metadata.raw`) wins over the envelope. */
+function providerErrorBodyMessage(text: string): string | undefined {
+	const error = parseJsonBody(text)?.error;
+	if (!error || typeof error !== "object") return undefined;
+	const metadata = "metadata" in error ? error.metadata : undefined;
+	const raw = metadata && typeof metadata === "object" && "raw" in metadata ? metadata.raw : undefined;
+	const relayed = typeof raw === "string" ? providerErrorBodyMessage(raw) : undefined;
+	if (relayed) return relayed;
+	const message = "message" in error ? error.message : undefined;
+	return typeof message === "string" && message.trim() ? message.trim() : undefined;
+}
+
+/** {@link providerAccountBlockReason} for one error text, its HTTP status and machine code. */
+function providerAccountBlockTextReason(
+	text: string,
+	statusArg: number | undefined,
+	code?: string,
+): string | undefined {
+	const statusCandidate = statusArg ?? status({ message: text });
+	if (statusCandidate !== undefined && statusCandidate !== 403) return undefined;
+	const blocked =
+		code === "user_blocked" ||
+		PROVIDER_ACCOUNT_BLOCK_CODE_PATTERN.test(text) ||
+		((code === "permission_error" || PERMISSION_ERROR_PATTERN.test(text)) &&
+			ACCOUNT_BLOCK_WORDING_PATTERN.test(text));
+	if (!blocked) return undefined;
+	return providerErrorBodyMessage(text) ?? text.trim();
+}
+
+/**
+ * The provider's own words when it refused the account itself (see
+ * {@link PROVIDER_ACCOUNT_BLOCK_CODE_PATTERN}), or undefined for any other error. Accepts an error, an
+ * assistant message (`errorMessage`/`errorStatus`) or bare text, and follows the cause chain.
+ */
+export function providerAccountBlockReason(error: unknown): string | undefined {
+	const seen = new Set<object>();
+	let link: unknown = error;
+	for (let depth = 0; depth <= 6 && link !== undefined && link !== null; depth++) {
+		if (typeof link === "string") return providerAccountBlockTextReason(link, undefined);
+		if (typeof link !== "object" || seen.has(link)) return undefined;
+		seen.add(link);
+		const linkStatus = status(link);
+		const code = "code" in link && typeof link.code === "string" ? link.code : undefined;
+		for (const key of ["errorMessage", "message"] as const) {
+			const text: unknown = key in link ? (link as Record<string, unknown>)[key] : undefined;
+			if (typeof text !== "string") continue;
+			const reason = providerAccountBlockTextReason(text, linkStatus, code);
+			if (reason !== undefined) return reason;
+		}
+		link = "cause" in link ? link.cause : undefined;
+	}
+	return undefined;
+}
+
+/** Whether a provider refused the account itself; see {@link providerAccountBlockReason}. */
+export function isProviderAccountBlock(error: unknown): boolean {
+	return providerAccountBlockReason(error) !== undefined;
+}
+
 /** Whether an error message represents an Anthropic account-scoped permission/policy denial. */
 export function isAnthropicAccountPolicyText(text: string, provider?: string, statusArg?: number): boolean {
 	if (provider !== undefined && provider !== "anthropic") return false;
@@ -748,6 +819,10 @@ function classifyText(
 		) {
 			kinds |= Flag.AccountPolicy;
 		}
+		// A refused account is not a policy a sibling credential may clear (its 403 `permission_error`
+		// otherwise reads as Anthropic's account policy when the provider is unknown).
+		if ((kinds & Flag.AccountPolicy) !== 0 && providerAccountBlockTextReason(errorMessage, statusClean) !== undefined)
+			kinds &= ~Flag.AccountPolicy;
 		if (isAuthFailureText(errorMessage)) kinds |= Flag.AuthFailed;
 		const cleanMessage = errorMessage;
 		const isOpaque = isOpaqueStatusBody(cleanMessage);
@@ -956,6 +1031,8 @@ export function classify(error: unknown, api?: Api): number {
 		link = typeof link === "object" && "cause" in link ? (link as { cause: unknown }).cause : undefined;
 	}
 
+	// Whichever link read a refused account as a rotatable policy (a `permission_error` code, an earlier id), it is not one.
+	if ((kinds & Flag.AccountPolicy) !== 0 && isProviderAccountBlock(error)) kinds &= ~Flag.AccountPolicy;
 	return kinds !== 0 ? create(kinds) : (status(error) ?? 0);
 }
 
@@ -1260,6 +1337,14 @@ export function classifyMessage(message: {
 	);
 
 	let kinds = ((existingId ?? 0) | textId) & KIND_MASK;
+	// An id classified before the account block was recognized must not keep it rotatable.
+	if (
+		(kinds & Flag.AccountPolicy) !== 0 &&
+		classificationMessage &&
+		providerAccountBlockTextReason(classificationMessage, currentStatus) !== undefined
+	) {
+		kinds &= ~Flag.AccountPolicy;
+	}
 	// Two-phase finalization: drop stale status-inferred payload bit when final text proves token overflow (#9235).
 	if (
 		currentStatus === 413 &&

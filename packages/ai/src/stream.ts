@@ -660,6 +660,8 @@ function isRetryableUpstreamError(
 ): boolean {
 	// A signed-content rejection replays identically on any credential, whatever quota wording rides along.
 	if (AIError.isSignedContentRejection(model.api, { errorStatus: status, errorMessage: message })) return false;
+	// A refused account (OpenRouter `user_blocked`) is final for this model and account: no sibling key, no refresh.
+	if (AIError.isProviderAccountBlock(error)) return false;
 	if (AIError.isAuthRetryableError(error)) return true;
 	if (AIError.isClientAccessDisabledMessage(message)) return false;
 	// Zen's free tier serves only the OpenCode app: every key 403s identically (#12306).

@@ -5,6 +5,7 @@
 ### Fixed
 
 - A Gemini (Google AI Ultra) turn that fails after thinking with `Request contains an invalid argument.` now retries with a nudge to make the tool call properly, instead of stopping the session, and the error says which part Gemini refused.
+- When a provider refuses your account itself (OpenRouter's `403 user_blocked`, or a `permission_error` saying your access is restricted or blocked), the request now stops with that error instead of being sent again with another of your keys or accounts.
 
 ## [19.4.10] - 2026-12-09
 
