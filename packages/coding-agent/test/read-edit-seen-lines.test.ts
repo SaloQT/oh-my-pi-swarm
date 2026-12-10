@@ -7,6 +7,7 @@ import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { EditTool } from "@oh-my-pi/pi-coding-agent/edit";
 import { getEditStore } from "@oh-my-pi/pi-coding-agent/edit/store";
 import type { ToolSession } from "@oh-my-pi/pi-coding-agent/tools";
+import { BashTool } from "@oh-my-pi/pi-coding-agent/tools/bash";
 import { GrepTool } from "@oh-my-pi/pi-coding-agent/tools/grep";
 import { ReadTool } from "@oh-my-pi/pi-coding-agent/tools/read";
 import { DEFAULT_MAX_BYTES, DEFAULT_MAX_LINES } from "@oh-my-pi/pi-coding-agent/tools/streaming-output";
@@ -28,6 +29,8 @@ beforeEach(async () => {
 	session = {
 		cwd,
 		hasUI: false,
+		skills: [],
+		getClientBridge: () => undefined,
 		getSessionFile: () => path.join(cwd, "session.jsonl"),
 		getSessionSpawns: () => "*",
 		getArtifactsDir: () => path.join(cwd, "artifacts"),
@@ -52,6 +55,7 @@ const put = async (header: string, line: number, text: string) =>
 	textOutput(await editTool.execute("edit", { input: `${header}\nPUT ${line}.=${line}:\n+${text}\n` }));
 const grep = async (pattern: string, selector: string, options?: { contextBefore: number; contextAfter: number }) =>
 	textOutput(await new GrepTool(session, options).execute("grep", { pattern, path: selector }));
+const bash = async (command: string) => textOutput(await new BashTool(session).execute("bash", { command }));
 const numberedRows = (output: string) => output.split("\n").filter(row => /^[ *]\d+:/.test(row));
 const rowLine = (row: string | undefined) => Number(/\d+/.exec(row ?? "")?.[0]);
 
@@ -179,6 +183,40 @@ it("keeps lines that kept their number and content seen across an outside change
 	const header = headerOf(await read("f.txt:48-52"));
 	expect(await put(header, 5, "line FIVE")).not.toContain(NEVER_DISPLAYED);
 	expect(await Bun.file(file).text()).toBe(changed.replace("line 5\n", "line FIVE\n"));
+});
+
+// Regression: lines a bash `grep -n` or `sed -n 'A,Bp'` printed in full did not count as displayed, so an edit
+// numbered from that output under a read's tag was refused as "never displayed" and applied only on a retry.
+describe("bash → edit seen-line guard", () => {
+	const source = `${lineCount(40).join("\n")}\n`.replace("line 20\n", "  const needle = 1;\n");
+
+	it("accepts anchors a bash grep -n or sed -n range printed with their current content", async () => {
+		const file = await write("report.js", source);
+		const header = headerOf(await read("report.js:1-5"));
+		expect(await bash("grep -n needle report.js")).toContain("20:  const needle = 1;");
+		expect(await bash("sed -n 24,26p report.js")).toContain("line 24\nline 25\nline 26");
+
+		const output = textOutput(
+			await editTool.execute("edit", {
+				input: `${header}\nPUT 20.=20:\n+  const needle = 2;\nPUT 24.=26:\n+line 24-26\n`,
+			}),
+		);
+		expect(output).not.toContain(NEVER_DISPLAYED);
+		expect(await Bun.file(file).text()).toBe(
+			source.replace("needle = 1", "needle = 2").replace("line 24\nline 25\nline 26\n", "line 24-26\n"),
+		);
+	});
+
+	it("keeps rows bash did not print, or printed with other content, unseen", async () => {
+		const file = await write("report.js", source);
+		const header = headerOf(await read("report.js:1-5"));
+		await bash("grep -n -A1 needle report.js; echo '30:line thirty'");
+		expect(await put(header, 30, "LINE 30")).toContain(NEVER_DISPLAYED);
+		expect(await put(header, 22, "LINE 22")).toContain(NEVER_DISPLAYED);
+		expect(await Bun.file(file).text()).toBe(source);
+		// The context row grep printed as `21-line 21` counts.
+		expect(await put(header, 21, "LINE 21")).not.toContain(NEVER_DISPLAYED);
+	});
 });
 
 // Regression: an `@file` mention recorded its snapshot with no seen-line set, so the guard accepted anchors on rows

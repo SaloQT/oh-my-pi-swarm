@@ -180,7 +180,7 @@ export const cfgEditEnforceSeenLines = register({
 		tab: "files",
 		group: "Editing",
 		label: "Enforce Seen-Line Guard",
-		description: "Reject edits anchored on lines a prior read/search never displayed in full",
+		description: "Reject edits anchored on lines no earlier read, search or command output showed in full",
 	},
 });
 

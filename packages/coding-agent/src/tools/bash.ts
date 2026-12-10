@@ -136,6 +136,9 @@ import { cfgWorktreeClone, ovnfsCommand } from "../task/settings";
 import { sessionShellSpeech } from "../tts/shell-speech";
 import { nativeShapingOff, shapeToolText, shapingExperiment } from "../spotlight";
 import { SPOTLIGHT_FULL_OUTPUT_MAX_BYTES } from "../spotlight/types";
+import { cfgEditEnforceSeenLines } from "../edit/settings";
+import { recordShellSeenLines } from "../edit/shell-seen-lines";
+import { getEditStore } from "../edit/store";
 import type { SpotlightDetails } from "./details/spotlight";
 
 const BASH_PATTERN_APPROVAL_VALUES = new Set(["allow", "deny", "prompt"]);
@@ -1564,6 +1567,14 @@ export class BashTool implements AgentTool<BashToolSchema, BashToolDetails> {
 
 		// No-op for already-bounded output; see `inlineCap` above.
 		const cappedOutputText = await enforceInlineByteCap(outputText, inlineCap);
+		if (cfgEditEnforceSeenLines.get(this.session.settings)) {
+			// Rows the model was shown with their numbers (`grep -n`, `sed -n 'A,Bp'`) may anchor a hashline edit.
+			await recordShellSeenLines(getEditStore(this.session), {
+				command: options.command,
+				cwd: options.cwd,
+				output: cappedOutputText,
+			}).catch(error => logger.debug("Could not record the lines a bash run displayed", { error }));
+		}
 
 		const resultBuilder = toolResult(details)
 			.content([{ type: "text", text: cappedOutputText }, ...(result.images ?? [])])
