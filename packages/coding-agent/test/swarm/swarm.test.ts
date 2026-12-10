@@ -6,6 +6,7 @@ import * as path from "node:path";
 import { Agent, type AgentToolContext } from "@oh-my-pi/pi-agent-core";
 import { AgentSession } from "../../src/session/agent-session";
 import { unregisterCustomApis } from "@oh-my-pi/pi-ai/api-registry";
+import type { Model } from "@oh-my-pi/pi-ai";
 import { createMockModel, registerMockApi, type MockResponse } from "@oh-my-pi/pi-ai/providers/mock";
 import { ModelRegistry } from "../../src/config/model-registry";
 import { Settings } from "../../src/config/settings";
@@ -47,7 +48,7 @@ afterEach(async () => {
 	IrcBus.resetGlobalForTests();
 });
 
-async function fixture(clock?: SchedulerClock, userAgents: AgentDefinition[] = []) {
+async function fixture(clock?: SchedulerClock, userAgents: AgentDefinition[] = [], extraModels: Model[] = []) {
 	AgentLifecycleManager.resetGlobalForTests();
 	AgentRegistry.resetGlobalForTests();
 	SwarmRuntime.resetGlobalForTests();
@@ -78,13 +79,13 @@ async function fixture(clock?: SchedulerClock, userAgents: AgentDefinition[] = [
 	authStorage.keys.setRuntime("mock", "test-key");
 	registerMockApi(sourceId);
 	const modelRegistry = new ModelRegistry(authStorage, path.join(cwd, "models.yml"));
-	vi.spyOn(modelRegistry, "getAvailable").mockReturnValue([model, replacement]);
-	vi.spyOn(modelRegistry, "getAll").mockReturnValue([model, replacement]);
+	const catalog = [model, replacement, ...extraModels];
+	vi.spyOn(modelRegistry, "getAvailable").mockReturnValue(catalog);
+	vi.spyOn(modelRegistry, "getAll").mockReturnValue(catalog);
 	const find = modelRegistry.find.bind(modelRegistry);
 	vi.spyOn(modelRegistry, "find").mockImplementation(
 		(provider, id) =>
-			[model, replacement].find(candidate => candidate.provider === provider && candidate.id === id) ??
-			find(provider, id),
+			catalog.find(candidate => candidate.provider === provider && candidate.id === id) ?? find(provider, id),
 	);
 	vi.spyOn(discovery, "discoverAgents").mockResolvedValue({
 		agents: [
@@ -243,6 +244,59 @@ describe("native swarm control tool", () => {
 			context,
 		);
 		expect(work.details?.result?.members.find(m => m.name === "builder")?.model).toBe(choices[1]);
+		expect(prompts).toBe(3);
+		f.response.resolve({ content: ["Finished"] });
+	});
+
+	it("runs a member on a picked pinned route that no role or the lead grants, and still refuses an unpicked model", async () => {
+		const muse = createMockModel({
+			id: "meta/muse-ember-1.1:free",
+			provider: "openrouter",
+			handler: () => ({ content: ["Integrated"] }),
+		});
+		// The catalog lists this OpenRouter route pinned to one upstream, as the picker shows it.
+		Object.defineProperty(muse, "compat", { value: { openRouterRouting: { only: ["meta"] } } });
+		const unpicked = createMockModel({ id: "unpicked" });
+		const f = await fixture(undefined, [], [muse, unpicked]);
+		f.authStorage.keys.setRuntime("openrouter", "test-key");
+		const picks = ["mock/swarm-test", "openrouter/meta/muse-ember-1.1:free@meta", "mock/swarm-test"];
+		let prompts = 0;
+		const context = { hasUI: true, ui: { select: async () => picks[prompts++] } } as unknown as AgentToolContext;
+		const added = await f.tool.execute(
+			"integrator",
+			{ action: "add", name: "integrator", brief: "Integrate the pieces" },
+			undefined,
+			undefined,
+			context,
+		);
+		expect(added.details?.error).toBeUndefined();
+		const integrator = added.details!.result!.members.find(member => member.name === "integrator")!;
+		expect(integrator.model).toBe(picks[1]);
+		expect(f.root.model?.id).toBe("swarm-test");
+		await untilRuntime(f.runtime, () => f.registry.get(integrator.agentId)?.status === "parked");
+		expect(muse.calls).toHaveLength(1);
+
+		const listed = await f.tool.execute("models", { action: "models" });
+		const usable = listed.details?.result?.models?.map(model => model.model);
+		expect(usable).toContain(picks[1]);
+		expect(usable).not.toContain("mock/unpicked");
+		// Any model picked in setup may run a member, not only the pick for that member's role.
+		const reviewer = await f.tool.execute(
+			"reviewer",
+			{ action: "add", name: "reviewer", brief: "Review the integration", model: picks[1] },
+			undefined,
+			undefined,
+			context,
+		);
+		expect(reviewer.details?.error).toBeUndefined();
+		const refused = await f.tool.execute(
+			"helper",
+			{ action: "add", name: "helper", brief: "Help out", model: "mock/unpicked" },
+			undefined,
+			undefined,
+			context,
+		);
+		expect(refused.details?.error).toContain('Per-call model mock/unpicked is not approved for agent "swarm-member"');
 		expect(prompts).toBe(3);
 		f.response.resolve({ content: ["Finished"] });
 	});

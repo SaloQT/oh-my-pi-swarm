@@ -45,7 +45,7 @@ describe("manual swarm model selection", () => {
 	it("scopes saved consent to the board and root conversation when resuming", async () => {
 		using dir = TempDir.createSync("swarm-models-");
 		const choices = { lead: "mock/c", worker: "mock/a", reviewer: "mock/b" };
-		saveSwarmModels(dir.path(), "root-session", "swarm-one", choices);
+		saveSwarmModels(dir.path(), "root-session", "swarm-one", choices, [choices.worker, choices.reviewer]);
 		expect(readSwarmModels(dir.path(), "root-session", "swarm-one")?.choices).toEqual(choices);
 		expect(readSwarmModels(dir.path(), "other-session", "swarm-one")).toBeUndefined();
 		expect(readSwarmModels(dir.path(), "root-session", "swarm-two")).toBeUndefined();

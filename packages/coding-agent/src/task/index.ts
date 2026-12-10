@@ -1126,7 +1126,7 @@ export class TaskTool implements AgentTool<TaskToolSchemaInstance, TaskToolDetai
 		const request: StructuredSubagentRequest = {
 			session: { ...this.session, cwd: plan.cwd },
 			invocationKind: "task",
-			modelSurface: { kind: "swarm", coordinatorModel: plan.coordinatorModel, selectedModel: plan.selectedModel },
+			modelSurface: { kind: "swarm", coordinatorModel: plan.coordinatorModel, approvedModels: plan.approvedModels },
 			agent: SWARM_MEMBER_AGENT,
 			assignment: plan.brief,
 			perCallModel: plan.model,

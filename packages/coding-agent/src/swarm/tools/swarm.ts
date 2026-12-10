@@ -88,7 +88,10 @@ export class SwarmTool implements AgentTool<typeof controlSchema, SwarmToolDetai
 			const active = (this.session.agentRegistry ?? AgentRegistry.global()).get(actor.agentId)?.session?.model;
 			if (!active || formatModelStringWithRouting(active) !== choices.lead)
 				await runtime.switchModel(actor, undefined, lead);
-			saveSwarmModels(caller.agentDir, caller.sessionFile, actor.id, choices);
+			// The lead was offered from the whole catalog, so it grants members only when its exact route is representable.
+			const confirmed = [choices.worker, choices.reviewer];
+			if (parentModelGrantPattern(lead) === choices.lead) confirmed.push(choices.lead);
+			saveSwarmModels(caller.agentDir, caller.sessionFile, actor.id, choices, confirmed);
 			return choices;
 		};
 		const next = pick();

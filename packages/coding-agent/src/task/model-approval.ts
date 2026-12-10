@@ -4,8 +4,10 @@
  *
  * A model-facing selector may only pick a chat model the operator already
  * names: a configured chat role's value, the selected agent's own frontmatter
- * model (only when that agent is bundled or user-level), or the parent's live
- * model. Glob values route roles as usual but never grant. Grants come from
+ * model (only when that agent is bundled or user-level), the parent's live
+ * model, or, for a swarm's members, an identity the user confirmed in that
+ * swarm's model picker (stored in the operator profile, never in the project or
+ * the board). Glob values route roles as usual but never grant. Grants come from
  * {@link Settings.grantAuthority}, which
  * leaves out project settings: a repository's files are writable by the agent,
  * so they and subagent-injected settings can only narrow the result (allowlist,
@@ -66,7 +68,10 @@ export interface PerCallModelGrants {
 	agentRemoved?: boolean;
 	/** The parent's model at spawn, or its live model on each cold-revival request, including any `@upstream` pin. */
 	parentModelPattern?: string;
-	/** Exact identities confirmed in the operator's model picker for this swarm. */
+	/**
+	 * Exact identities (`formatModelStringWithRouting`, `@upstream` pin included) the user confirmed in this
+	 * swarm's model picker. Each grants on its own, independent of the parent's model.
+	 */
 	swarmModels?: readonly string[];
 	/** Spawn-time selector preferences; unrelated later model usage cannot change a grant. */
 	matchPreferences?: ModelMatchPreferences;
@@ -310,7 +315,8 @@ function computeGranted(
 	catalog: Model<Api>[],
 ): boolean {
 	if (!allowlistsAdmitIdentity(perCallAllowlists(grants.settings), target)) return false;
-	if (grants.swarmModels?.includes(target) && grants.parentModelPattern === target) return true;
+	// Picker identities are already canonical, so a literal match keeps a `:free`-style id and its pin exact.
+	if (grants.swarmModels?.includes(target)) return true;
 	return perCallModelGrantPatterns(grants).some(pattern => {
 		// Full-catalog literals win even when unavailable, so :low and [1m] never broaden a grant.
 		const exact = exactIdentity(pattern, catalog);

@@ -24,16 +24,18 @@ export function readSwarmModels(agentDir: string | undefined, rootSessionFile: s
 	}
 }
 
+/** `confirmed` lists the identities from this pick that members may run; earlier confirmations are kept. */
 export function saveSwarmModels(
 	agentDir: string | undefined,
 	rootSessionFile: string,
 	swarmId: string,
 	choices: SwarmModelChoices,
+	confirmed: readonly string[],
 ): void {
 	const file = selectionFile(agentDir, rootSessionFile, swarmId);
 	const previous = readSwarmModels(agentDir, rootSessionFile, swarmId);
 	// Already launched members keep their approved identity when parked and later revived.
-	const approved = [...new Set([...(previous?.approved ?? []), choices.worker, choices.reviewer])];
+	const approved = [...new Set([...(previous?.approved ?? []), ...confirmed])];
 	fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
 	writeFileAtomicallySync(file, JSON.stringify(recordSchema.assert({ choices, approved })));
 }

@@ -417,9 +417,10 @@ export class SwarmRuntime implements SwarmApi {
 						: /^(reviewer|verifier)(-|$)/.test(request.name)
 							? "reviewer"
 							: "worker");
-			const choices =
-				coordinator.sessionFile && readSwarmModels(caller.agentDir, coordinator.sessionFile, actor.id)?.choices;
-			const selectedModel = choices ? choices[role === "reviewer" ? "reviewer" : "worker"] : undefined;
+			const picked = coordinator.sessionFile
+				? readSwarmModels(caller.agentDir, coordinator.sessionFile, actor.id)
+				: undefined;
+			const selectedModel = picked?.choices[role === "reviewer" ? "reviewer" : "worker"];
 			const model =
 				request.model ??
 				selectedModel ??
@@ -476,7 +477,7 @@ export class SwarmRuntime implements SwarmApi {
 							name,
 							brief,
 							model,
-							selectedModel,
+							approvedModels: picked?.approved,
 							coordinatorModel: coordinatorModel
 								? formatModelStringWithRouting(coordinatorModel)
 								: coordinator.model,

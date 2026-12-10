@@ -91,19 +91,25 @@ interface Row {
 	overlay?: Record<string, unknown>;
 }
 
-it("a confirmed swarm identity still requires live availability and the operator allowlist", () => {
+it("grants a picker-confirmed swarm route other than the parent's, keeping its pin, availability and the allowlist", () => {
+	const muse = routerModel("openrouter", "meta/muse-ember-1.1:free", "https://openrouter.ai/api/v1");
+	const PINNED_MUSE = "openrouter/meta/muse-ember-1.1:free@meta";
+	const pinnedMuse = parseModelPattern(PINNED_MUSE, [muse]).model!;
+	const catalog = [target, other, muse];
+	const modelRegistry = { getAll: () => catalog, getAvailable: () => catalog };
 	const grants = {
 		settings: Settings.isolated(),
 		agentName: "swarm-member",
 		parentModelPattern: "mock/target",
-		swarmModels: ["mock/target"],
+		swarmModels: [PINNED_MUSE],
 	};
-	expect(approved(target, grants)).toBe(true);
-	expect(approved(other, grants)).toBe(false);
-	expect(
-		approved(target, { ...grants, settings: Settings.isolated({ "task.perCallModelAllow": ["mock/other"] }) }),
-	).toBe(false);
-	expect(approved(target, grants, { getAll: () => [target], getAvailable: () => [] })).toBe(false);
+	expect(approved(pinnedMuse, grants, modelRegistry)).toBe(true);
+	// The pin is part of the confirmed identity, and an unconfirmed model stays refused.
+	expect(approved(muse, grants, modelRegistry)).toBe(false);
+	expect(approved(other, grants, modelRegistry)).toBe(false);
+	const allowTarget = Settings.isolated({ "task.perCallModelAllow": ["mock/target"] });
+	expect(approved(pinnedMuse, { ...grants, settings: allowTarget }, modelRegistry)).toBe(false);
+	expect(approved(pinnedMuse, grants, { getAll: () => [target], getAvailable: () => [target] })).toBe(false);
 });
 
 /** Row whose operator settings set the `review` role to `review`, plus `extra` settings. */
