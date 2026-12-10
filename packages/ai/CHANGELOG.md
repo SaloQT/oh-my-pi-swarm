@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- A Gemini (Google AI Ultra) turn that fails after thinking with `Request contains an invalid argument.` now retries with a nudge to make the tool call properly, instead of stopping the session, and the error says which part Gemini refused.
+
 ## [19.4.10] - 2026-12-09
 
 ### Added

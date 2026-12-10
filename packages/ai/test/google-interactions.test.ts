@@ -440,8 +440,48 @@ describe("Gemini Interactions stream", () => {
 
 		expect(errored.stopReason).toBe("error");
 		expect(errored.errorMessage).toContain("missing a thought_signature");
+		// A rejection before any step is the request's own 400: never retried as a refused reply.
+		expect(errored.errorStatus).toBe(400);
+		expect(AIError.is(errored.errorId, AIError.Flag.MalformedFunctionCall)).toBe(false);
 		expect(failedTurn.stopReason).toBe("error");
 		expect(failedTurn.errorMessage).toContain("failed");
+	});
+
+	it("reports an invalid_request after streamed thinking as a refused step the session retries with a reminder", async () => {
+		// As captured from a failing turn: Google accepts the request, streams thinking, then refuses
+		// the step the model generates next (a function call streams only once it is complete).
+		const refusedAfterThinking = [
+			created,
+			statusUpdate,
+			frame("step.start", { index: 0, step: { type: "thought" } }),
+			frame("step.delta", {
+				index: 0,
+				delta: { content: { text: "**Planning the next reads**\n\n", type: "text" }, type: "thought_summary" },
+			}),
+			frame("error", { error: { message: "Request contains an invalid argument.", code: "invalid_request" } }),
+		].join("");
+		const { fetch, captured } = scripted([() => sse(refusedAfterThinking)]);
+
+		const message = await streamGoogleInteractions(hydrogen, userTurn, {
+			apiKey: "k",
+			fetch,
+			thinkingLevel: Effort.High,
+			providerRetryWait: async () => {},
+		}).result();
+
+		expect(message.stopReason).toBe("error");
+		expect(message.errorMessage).toBe(
+			"Gemini refused the step it generated after thinking (invalid_request): Request contains an invalid argument.",
+		);
+		expect(message.errorStatus).toBe(400);
+		expect(message.content).toEqual([
+			expect.objectContaining({ type: "thinking", thinking: "**Planning the next reads**\n\n" }),
+		]);
+		// The malformed-function-call kind routes the turn into the session's corrective-reminder retry,
+		// and the provider itself does not resend the identical request.
+		expect(AIError.is(message.errorId, AIError.Flag.MalformedFunctionCall)).toBe(true);
+		expect(AIError.retriable(message.errorId)).toBe(true);
+		expect(captured.bodies).toHaveLength(1);
 	});
 });
 

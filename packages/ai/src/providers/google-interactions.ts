@@ -544,9 +544,32 @@ export async function interactionRefusal(
 	return httpError(response.status, error, bodyText, response.headers, modelId);
 }
 
-function streamError(error: InteractionError | undefined, provider: string): Error {
+/** The in-stream `error` frame code for Google's 400 INVALID_ARGUMENT. */
+const INVALID_REQUEST_CODE = "invalid_request";
+
+/**
+ * Error for an in-stream `error` frame. `invalid_request` is Google's 400
+ * delivered in-band, so it carries that status (which also persists the request
+ * dump). Before any step streamed it rejects the request itself (for example an
+ * unsigned function call in the history). After a step streamed, Google had
+ * accepted the request and refused the step the model generated next: the same
+ * history with a text reply succeeds, and a function call streams only once it
+ * is complete, so nothing of the refused step reaches the client. Resending the
+ * identical request regenerates the same refused step, so this error carries
+ * the malformed-function-call kind: the session retries with a corrective
+ * reminder instead of replaying the request unchanged.
+ */
+function streamError(error: InteractionError | undefined, provider: string, afterOutput: boolean): Error {
 	const message = error?.message?.trim() || "unknown error";
 	const code = error?.code !== undefined ? ` (${error.code})` : "";
+	if (error?.code === INVALID_REQUEST_CODE) {
+		if (!afterOutput) return new AIError.GoogleApiError(`Gemini stream error${code}: ${message}`, 400);
+		const refused = new AIError.GoogleApiError(
+			`Gemini refused the step it generated after thinking${code}: ${message}`,
+			400,
+		);
+		return AIError.attach(refused, AIError.create(AIError.Flag.MalformedFunctionCall));
+	}
 	const status = typeof error?.code === "number" && error.code >= 400 ? error.code : undefined;
 	const text = `Gemini stream error${code}: ${message}`;
 	return status !== undefined
@@ -646,7 +669,7 @@ class InteractionStepFolder {
 				return;
 			}
 			case "error":
-				throw streamError(event.error, model.provider);
+				throw streamError(event.error, model.provider, this.#output.content.length > 0);
 			default:
 				// interaction.created / interaction.status_update carry nothing to render.
 				return;
