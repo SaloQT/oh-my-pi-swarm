@@ -29,7 +29,7 @@ import { swarmThreadService } from "../../src/thread/services/swarm";
 export interface SwarmProbe {
 	add(caller: SwarmCaller, request: AddMemberRequest): Promise<SwarmControlResult>;
 	finish(name: string, outcome: SwarmMemberOutcome): Promise<void>;
-	post(actor: SwarmActor, text: string): Promise<SwarmPostResult>;
+	post(actor: SwarmActor, text: string, channel?: string, to?: readonly string[]): Promise<SwarmPostResult>;
 	read(actor: SwarmActor): Promise<SwarmReadResult>;
 	wait(actor: SwarmActor, options: WaitParams, signal?: AbortSignal): Promise<SwarmWaitResult>;
 	schedule(actor: SwarmActor, options: ScheduleParams): Promise<SwarmScheduleResult>;
@@ -44,7 +44,7 @@ const port = parentPort;
 if (!port) throw new Error("Swarm probe must run in a worker");
 const finishers = new Map<string, (outcome: SwarmMemberOutcome) => void | Promise<void>>();
 const probe: SwarmProbe = {
-	post: (actor, text) => SwarmRuntime.global().post(actor, text),
+	post: (actor, text, channel, to) => SwarmRuntime.global().post(actor, text, channel, to),
 	read: actor => SwarmRuntime.global().read(actor),
 	wait: (actor, options, signal) => SwarmRuntime.global().wait(actor, options, signal),
 	schedule: (actor, options) => SwarmRuntime.global().schedule(actor, options),

@@ -104,6 +104,7 @@ function buildCases(d: Decorate): Case[] {
 		receipts: [
 			{ name: d("parse-1"), to: "Member-parse-1", outcome: "woken" },
 			{ name: d("parse-2"), to: "Member-parse-2", outcome: "failed", error: d("Member parse-2 is killed") },
+			{ name: d("narrator"), to: "Member-narrator", outcome: "woken", wakeMode: "any" },
 		],
 		head: 6,
 		lastReadSeq: 0,
@@ -364,6 +365,7 @@ describe("results", () => {
 			"@parse-1 take the lexer\n  keep indent",
 			"parse-1 · woken",
 			"parse-2 · failed · Member parse-2 is killed",
+			"narrator · woken · waiting for any post",
 		]);
 		expect(text(card)).not.toContain("Member parse-2 is killed");
 	});

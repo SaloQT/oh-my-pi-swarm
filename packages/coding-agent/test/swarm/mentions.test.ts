@@ -103,6 +103,30 @@ describe("parseMentions punctuation", () => {
 	]);
 });
 
+describe("parseMentions Markdown code", () => {
+	run([
+		{
+			name: "a quoted message to post later addresses nobody",
+			text: "@chart build it, then post `@verifier draft ready`",
+			mentions: ["chart"],
+		},
+		{ name: "a double-backtick span may hold a backtick", text: "``@a ` @b`` @c", mentions: ["c"] },
+		{
+			name: "a fenced block addresses nobody, across blank lines",
+			text: "@a run\n```text\n@b go\n\n@all stop\n```\n@c check",
+			mentions: ["a", "c"],
+		},
+		{ name: "a stray backtick leaves later mentions live", text: "the ` key @a", mentions: ["a"] },
+		{ name: "an unclosed fence leaves later mentions live", text: "```\nlog\n@a look", mentions: ["a"] },
+		{
+			name: "stray backticks in separate paragraphs do not pair up",
+			text: "a ` here\n\n@a look\n\nb ` there",
+			mentions: ["a"],
+		},
+		{ name: "a mention touching a code span still counts", text: "`x`@a @b`y`", mentions: ["a", "b"] },
+	]);
+});
+
 describe("parseMentions word start", () => {
 	run([
 		{ name: "an email address is not a mention", text: "mail bob@example.com today", mentions: [] },

@@ -51,6 +51,8 @@ export type ControlParams = typeof controlSchema.infer;
 export const postSchema = type({
 	text: "string > 0",
 	"channel?": memberNameSchema,
+	/** Exact recipients; names in `text` are plain text when present. */
+	"to?": type("string > 0").array().atLeastLength(1),
 	"+": "reject",
 });
 export const readSchema = type({
@@ -90,7 +92,11 @@ export interface SwarmScheduleResult {
 /** A disconnected caller leaves pending messages available to its next persisted turn. */
 export const SWARM_WAIT_DISCONNECTED = Symbol("swarm wait disconnected");
 
-export type SwarmDeliveryReceipt = IrcDeliveryReceipt & { name: string };
+export type SwarmDeliveryReceipt = IrcDeliveryReceipt & {
+	name: string;
+	/** The post does not address this member; it woke because it was parked on any post (`mentionsOnly:false`). */
+	wakeMode?: "any";
+};
 export interface SwarmPostResult {
 	post: BoardPost;
 	receipts: SwarmDeliveryReceipt[];
@@ -160,7 +166,8 @@ export type PrepareSwarmMember = (plan: SwarmLaunchPlan) => Promise<PreparedSwar
 export interface SwarmApi {
 	ensure(caller: SwarmCaller): Promise<SwarmActor>;
 	status(actor: SwarmActor): Promise<SwarmControlResult>;
-	post(actor: SwarmActor, text: string, channel?: string): Promise<SwarmPostResult>;
+	/** `to` names the exact recipients; without it the mentions in `text` do. */
+	post(actor: SwarmActor, text: string, channel?: string, to?: readonly string[]): Promise<SwarmPostResult>;
 	read(actor: SwarmActor, options?: BoardReadOptions): Promise<SwarmReadResult>;
 	wait(actor: SwarmActor, options: WaitParams, signal?: AbortSignal): Promise<SwarmWaitResult>;
 	schedule(actor: SwarmActor, options: ScheduleParams): Promise<SwarmScheduleResult>;

@@ -208,6 +208,21 @@ describe("swarm control", () => {
 		expect(() => f.runtime.append(f.actor.id, "alice", "new", "ui")).toThrow("unavailable");
 	});
 
+	it("addresses a brief to its new member alone, leaving the peers it names parked", async () => {
+		const f = await fixture();
+		const board = f.runtime.board(f.actor.id);
+		await f.runtime.add(f.caller, { action: "add", name: "verifier", brief: "Verify" }, f.prepare);
+		const verifier = { id: f.actor.id, name: "verifier", agentId: board.member("verifier").agentId };
+		const stop = new AbortController();
+		const waiting = f.runtime.wait(verifier, { since: board.head }, stop.signal);
+		const brief = "Draft it, then post @verifier draft ready and @coordinator [done]";
+		await f.runtime.add(f.caller, { action: "add", name: "chart", brief }, f.prepare);
+		expect(board.posts().at(-1)).toMatchObject({ text: `@chart ${brief}`, mentions: ["chart"], kind: "brief" });
+		expect(f.runtime.waiters(f.actor.id).map(waiter => waiter.name)).toEqual(["verifier"]);
+		stop.abort();
+		await waiting;
+	});
+
 	it("moves, kills and switches only the members an actor manages, and gives a worker's helper its channels", async () => {
 		const f = await fixture();
 		const board = f.runtime.board(f.actor.id);

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as logger from "@oh-my-pi/pi-utils/logger";
-import { parseMentions } from "./mentions";
+import { parseMentions, type BoardMentions } from "./mentions";
 import {
 	channelsSchema,
 	isSwarmWorker,
@@ -222,8 +222,35 @@ export class BoardStore {
 		this.#channels = next;
 	}
 
-	/** Append and fsync the post before exposing it to subscribers; the fsynced line is the commit. */
-	append(agent: string, text: string, channel?: string, kind?: BoardPost["kind"]): BoardPost {
+	/** Explicit recipients in the form a post stores. A name that reaches nobody is refused, since no text explains it. */
+	#recipients(to: readonly string[]): BoardMentions {
+		const mentions = new Set<string>();
+		let all = false;
+		for (const entry of to) {
+			const name = entry.trim().replace(/^@/, "").toLowerCase();
+			if (name === "all") {
+				all = true;
+				continue;
+			}
+			const area = name.startsWith("#") ? this.#channels.get(name.slice(1)) : undefined;
+			const known =
+				name === "#main" ||
+				(area && !area.archived) ||
+				[...this.#members].some(
+					([member, { group, role }]) =>
+						member === name || group === name || (name === "narrator" && role === "narrator"),
+				);
+			if (!known) throw new SwarmRefusal(`No member, group or active channel is named ${entry}`);
+			mentions.add(name);
+		}
+		return { mentions: [...mentions], all };
+	}
+
+	/**
+	 * Append and fsync the post before exposing it to subscribers; the fsynced line is the commit. `to` addresses
+	 * exactly those recipients; without it the post addresses the members its text mentions.
+	 */
+	append(agent: string, text: string, channel?: string, kind?: BoardPost["kind"], to?: readonly string[]): BoardPost {
 		this.#assertWritable();
 		if (this.#failedAppend) {
 			throw new Error(`Board ${this.dir} is locked for appends after an unconfirmed write; reopen it to continue`, {
@@ -233,7 +260,7 @@ export class BoardStore {
 		const member = this.member(agent);
 		if (member.killed) throw new SwarmRefusal(`Member ${agent} is killed`);
 		if (!text.trim()) throw new SwarmRefusal("A board post must contain text");
-		const addressed = parseMentions(text);
+		const addressed = to ? this.#recipients(to) : parseMentions(text);
 		if (addressed.mentions.includes("#main")) throw new SwarmRefusal("Use @all to address main");
 		const destination = channel ?? member.channels[0] ?? "main";
 		if (destination !== "main") {

@@ -143,7 +143,7 @@ it("passes a real wait, board delivery, read and an already-aborted signal throu
 	const waiting = left.wait(actor, { since: added.head });
 	await entered.promise;
 	stop();
-	await right.post(coordinator, "Public progress for @unknown");
+	await right.post(coordinator, "Public progress; @waiting is next", undefined, ["coordinator"]);
 	expect(runtime.waiters(added.id).map(waiter => waiter.name)).toEqual(["waiting"]);
 	const wake = await right.post(coordinator, "@waiting continue");
 	expect(wake.receipts).toEqual([{ name: "waiting", to: member.agentId, outcome: "woken" }]);

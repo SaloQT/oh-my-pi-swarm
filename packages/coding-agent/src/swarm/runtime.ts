@@ -613,7 +613,8 @@ export class SwarmRuntime implements SwarmApi {
 			}
 			for (const launch of launches) {
 				const text = `@${launch.name} ${launch.brief}`;
-				const post = this.append(actor.id, actor.name, text, channels[0] ?? "main", "brief");
+				// A brief names the peers its member reports to later; only the new member is addressed now.
+				const post = this.append(actor.id, actor.name, text, channels[0] ?? "main", "brief", [launch.name]);
 				this.#wakeWaiters(board, post);
 			}
 			const cursor = board.head;
@@ -720,7 +721,7 @@ export class SwarmRuntime implements SwarmApi {
 			others: others.join(", "),
 		});
 		try {
-			await this.post({ id, name, agentId: board.member(name).agentId }, text);
+			await this.post({ id, name, agentId: board.member(name).agentId }, text, undefined, ["coordinator"]);
 		} catch (error) {
 			logger.warn("Swarm provider refusal was not posted", { swarmId: id, member: name, error: String(error) });
 		}
@@ -960,15 +961,22 @@ export class SwarmRuntime implements SwarmApi {
 	}
 
 	/** The append is durable when observers receive the event. */
-	append(id: string, agent: string, text: string, channel?: string, kind?: BoardPost["kind"]): BoardPost {
-		const post = this.board(id).append(agent, text, channel, kind);
+	append(
+		id: string,
+		agent: string,
+		text: string,
+		channel?: string,
+		kind?: BoardPost["kind"],
+		to?: readonly string[],
+	): BoardPost {
+		const post = this.board(id).append(agent, text, channel, kind, to);
 		this.notify({ type: "post", swarmId: id, post });
 		return post;
 	}
 
-	async post(actor: SwarmActor, text: string, channel?: string): Promise<SwarmPostResult> {
+	async post(actor: SwarmActor, text: string, channel?: string, to?: readonly string[]): Promise<SwarmPostResult> {
 		const board = this.#authorize(actor);
-		const post = this.append(actor.id, actor.name, text, channel);
+		const post = this.append(actor.id, actor.name, text, channel, undefined, to);
 		const receipts = this.#wakeWaiters(board, post);
 		const settled = new Set(receipts.map(receipt => receipt.name));
 		// The author never rings itself: a brief that quotes `@coordinator` or an `@all` reaches everyone else.
@@ -1164,6 +1172,7 @@ export class SwarmRuntime implements SwarmApi {
 		const receipts: SwarmDeliveryReceipt[] = [];
 		const pendingAtPost = [...this.#waiters.values()];
 		for (const waiter of pendingAtPost) {
+			const addressed = waiter.swarmId === board.metadata.id && board.addresses(post, waiter.name);
 			if (
 				waiter.swarmId !== board.metadata.id ||
 				post.seq <= waiter.since ||
@@ -1171,10 +1180,10 @@ export class SwarmRuntime implements SwarmApi {
 				this.#closing.has(waiter.agentId) ||
 				board.member(waiter.name).killed ||
 				!board.visible(post, waiter.name) ||
-				(waiter.mentionsOnly && !board.addresses(post, waiter.name))
+				(waiter.mentionsOnly && !addressed)
 			)
 				continue;
-			receipts.push(waiter.settle());
+			receipts.push(addressed ? waiter.settle() : { ...waiter.settle(), wakeMode: "any" });
 		}
 		return receipts;
 	}

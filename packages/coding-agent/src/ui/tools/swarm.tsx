@@ -99,6 +99,7 @@ const postResultSchema = type({
 	receipts: type({
 		name: "string",
 		outcome: "'injected' | 'woken' | 'revived' | 'failed'",
+		"wakeMode?": "'any'",
 		"error?": "string",
 	}).array(),
 });
@@ -367,11 +368,13 @@ function resultCard(name: SwarmToolName, result: ToolResult, input: unknown, sta
 		if (payload.interrupted) card.note = "interrupted";
 	} else if (name === "swarm_post" && postResultSchema.allows(payload)) {
 		card.target = `#${payload.post.seq} ${payload.post.agent}`;
-		card.meta = [payload.post.channel ?? "main", formatCount("recipient", payload.receipts.length)];
+		const recipients = payload.receipts.filter(receipt => receipt.wakeMode !== "any");
+		card.meta = [payload.post.channel ?? "main", formatCount("recipient", recipients.length)];
 		card.rows = [
 			payload.post.text,
 			...payload.receipts.map(
-				receipt => `${receipt.name} · ${receipt.outcome}${receipt.error ? ` · ${receipt.error}` : ""}`,
+				receipt =>
+					`${receipt.name} · ${receipt.outcome}${receipt.wakeMode === "any" ? " · waiting for any post" : ""}${receipt.error ? ` · ${receipt.error}` : ""}`,
 			),
 		];
 		card.summary = `Posted #${payload.post.seq}: ${payload.post.text}`;

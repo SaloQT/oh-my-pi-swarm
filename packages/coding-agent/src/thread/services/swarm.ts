@@ -27,7 +27,7 @@ registerRpcError("SwarmRefusal", message => new SwarmRefusal(message));
 export type SwarmProtocol = {
 	ensure: RpcMethod<[caller: SwarmCaller], SwarmActor>;
 	status: RpcMethod<[actor: SwarmActor], SwarmControlResult>;
-	post: RpcMethod<[actor: SwarmActor, text: string, channel?: string], SwarmPostResult>;
+	post: RpcMethod<[actor: SwarmActor, text: string, channel?: string, to?: readonly string[]], SwarmPostResult>;
 	read: RpcMethod<[actor: SwarmActor, options?: BoardReadOptions], SwarmReadResult>;
 	wait: RpcMethod<[actor: SwarmActor, options: WaitParams, signal: AbortSignal], SwarmWaitResult>;
 	schedule: RpcMethod<[actor: SwarmActor, options: ScheduleParams], SwarmScheduleResult>;
@@ -47,7 +47,7 @@ export type SwarmProtocol = {
 const serve: RpcServe<SwarmRuntime, SwarmProtocol> = {
 	ensure: (runtime, caller) => runtime.ensure(caller),
 	status: (runtime, actor) => runtime.status(actor),
-	post: (runtime, actor, text, channel) => runtime.post(actor, text, channel),
+	post: (runtime, actor, text, channel, to) => runtime.post(actor, text, channel, to),
 	read: (runtime, actor, options) => runtime.read(actor, options),
 	schedule: (runtime, actor, options) => runtime.schedule(actor, options),
 	wait: async (runtime, actor, options, signal) => {
@@ -77,8 +77,8 @@ export class RemoteSwarmRuntime implements SwarmApi {
 	status(actor: SwarmActor): Promise<SwarmControlResult> {
 		return this.remote.call("status", actor);
 	}
-	post(actor: SwarmActor, text: string, channel?: string): Promise<SwarmPostResult> {
-		return this.remote.call("post", actor, text, channel);
+	post(actor: SwarmActor, text: string, channel?: string, to?: readonly string[]): Promise<SwarmPostResult> {
+		return this.remote.call("post", actor, text, channel, to);
 	}
 	read(actor: SwarmActor, options?: BoardReadOptions): Promise<SwarmReadResult> {
 		return this.remote.call("read", actor, options);

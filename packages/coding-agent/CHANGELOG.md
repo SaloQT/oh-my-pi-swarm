@@ -10,6 +10,7 @@
 
 - `/swarm <task>` hands a task to a swarm, `/swarm board` opens its live board.
 - A live swarm shows under the prompt in the terminal: its latest post and post count, then the members at work with what each is doing and for how long. `Down` from an empty prompt and `Enter`, or a click, open the board or a member; `Alt+X` hides it.
+- `swarm_post` takes `to` (such as `["chart"]`) to ring exactly those members, so a post can mention who comes next without waking them; receipts mark members that woke only because they wait for any post.
 - Swarm members can open any post cited to them as `#N` with `swarm_read` `posts: [N]`, including posts on channels they have not joined.
 
 ### Changed
@@ -19,6 +20,7 @@
 
 ### Fixed
 
+- A swarm member's brief, and `@names` quoted in backticks or a code block, no longer wake the members they mention.
 - On Windows, a swarm keeps its members, model picks and worktrees when the same session or folder path is spelled in another case, instead of refusing them as belonging to another conversation or swarm.
 - On Windows, a background fork auto-update no longer opens an empty console window while it installs.
 - `powershell -NoProfile -Command '…'`, `powershell -File script.ps1` and `powershell -EncodedCommand …` now run inside the bash tool instead of failing with `unknown flag`, and the PowerShell tool's help names the PowerShell version that actually runs.

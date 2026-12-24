@@ -387,7 +387,7 @@ describe("swarm_wait and the caller's own posts", () => {
 		expect(f.runtime.waiters(f.id)).toHaveLength(1);
 
 		const wake = await f.post("coordinator", "A note from the coordinator");
-		expect(wake.receipts).toEqual([{ name: "alice", to: "Member-alice", outcome: "woken" }]);
+		expect(wake.receipts).toEqual([{ name: "alice", to: "Member-alice", outcome: "woken", wakeMode: "any" }]);
 		const result = await call;
 		expect(result.isError).not.toBe(true);
 		const body = resultJson<SwarmWaitResult>(result);

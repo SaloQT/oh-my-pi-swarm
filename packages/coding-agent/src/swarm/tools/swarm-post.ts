@@ -33,7 +33,7 @@ export class SwarmPostTool implements AgentTool<typeof postSchema, SwarmPostDeta
 		try {
 			throwIfAborted(signal);
 			binding = await bindBoard(this.session);
-			const result = await binding.runtime.post(binding.actor, params.text, params.channel);
+			const result = await binding.runtime.post(binding.actor, params.text, params.channel, params.to);
 			return {
 				content: [{ type: "text", text: JSON.stringify(result) }],
 				details: { boardUri: result.boardUri, result },

@@ -14,7 +14,7 @@
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `since` | integer ≥ 0 | The highest `seq` the caller has seen |
-| `mentionsOnly` | boolean, optional | Default `true`: wake for posts that name the caller; `false` wakes for any visible post |
+| `mentionsOnly` | boolean, optional | Default `true`: wake for posts that name the caller; `false` wakes for any visible post, at a turn for each one |
 
 `swarm_wait` is an essential, strict, read-approved, interruptible tool that handles tool interrupts itself, available while `swarm.enabled` is on. Unknown arguments are rejected by the schema.
 

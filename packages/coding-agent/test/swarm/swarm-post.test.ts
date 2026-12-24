@@ -18,6 +18,8 @@ describe("swarm_post schema", () => {
 			{ text: "x", channel: "Parser" },
 			{ text: "x", channel: "*" },
 			{ text: "x", channel: "" },
+			{ text: "x", to: [] },
+			{ text: "x", to: "alice" },
 			{ text: "x", extra: true },
 		])
 			expect(postSchema.allows(rejected)).toBe(false);
@@ -160,6 +162,53 @@ describe("swarm_post behavior", () => {
 		expect(body.receipts[0]).toMatchObject({ name: "bob", outcome: "failed" });
 		expect(body.receipts[0].error).toMatch(/killed/);
 		expect(f.member("bob")?.state).toBe("killed");
+	});
+});
+
+describe("swarm_post explicit recipients", () => {
+	it("rings the members in `to` and leaves a member named only in the text parked", async () => {
+		await using f = await createToolFixture();
+		await f.add("chart");
+		await f.add("verifier");
+		const since = f.board.head;
+		const chart = f.runtime.wait(await f.actorOf("chart"), { since });
+		const stop = new AbortController();
+		const verifier = f.runtime.wait(await f.actorOf("verifier"), { since }, stop.signal);
+
+		const result = resultJson<SwarmPostResult>(
+			await new SwarmPostTool(f.session("coordinator")).execute("post", {
+				text: "@chart inputs ready; post @verifier draft ready when done",
+				to: ["@Chart"],
+			}),
+		);
+		expect(result.post).toMatchObject({ mentions: ["chart"], all: false });
+		expect(result.receipts).toEqual([{ name: "chart", to: "Member-chart", outcome: "woken" }]);
+		expect((await chart).messages.map(post => post.seq)).toEqual([since + 1]);
+		expect(f.runtime.waiters(f.id).map(waiter => waiter.name)).toEqual(["verifier"]);
+		stop.abort();
+		await verifier;
+	});
+
+	it("reaches groups, channels and everyone, and refuses a name that matches nobody without storing the post", async () => {
+		await using f = await createToolFixture();
+		await f.runtime.channel(f.actor, { action: "channel", op: "create", channel: "ui" });
+		await f.add("parse", { n: 2 });
+		await f.add("alice", { channels: ["ui"] });
+		const tool = new SwarmPostTool(f.session("coordinator"));
+		const ring = async (to: string[]) =>
+			resultJson<SwarmPostResult>(await tool.execute("post", { text: "go", to }))
+				.receipts.map(receipt => receipt.name)
+				.sort();
+		expect(await ring(["parse"])).toEqual(["parse-1", "parse-2"]);
+		expect(await ring(["#ui"])).toEqual(["alice"]);
+		expect(await ring(["all"])).toEqual(["alice", "parse-1", "parse-2"]);
+
+		const head = f.board.head;
+		for (const to of [["alice", "alcie"], ["#gone"], ["#main"]]) {
+			const refused = await tool.execute("post", { text: "go", to });
+			expect(refused.isError).toBe(true);
+		}
+		expect(f.board.head).toBe(head);
 	});
 });
 

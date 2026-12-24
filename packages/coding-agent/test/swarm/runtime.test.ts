@@ -114,7 +114,7 @@ describe("swarm runtime waiting and delivery", () => {
 		const bob = f.runtime.wait(f.actor("bob"), { since: 0 }, cancel.signal);
 		const monitor = f.runtime.wait(f.actor("monitor"), { since: 0, mentionsOnly: false });
 		const first = await f.runtime.post(f.coordinator, "Private code-channel progress", "code");
-		expect(first.receipts).toEqual([{ name: "monitor", to: "Member-monitor", outcome: "woken" }]);
+		expect(first.receipts).toEqual([{ name: "monitor", to: "Member-monitor", outcome: "woken", wakeMode: "any" }]);
 		expect((await monitor).messages.map(post => post.seq)).toEqual([1]);
 		expect(f.runtime.waiters().map(waiter => waiter.name)).toEqual(["alice", "bob"]);
 		await f.runtime.post(f.coordinator, "@#ui inspect this cross-channel decision", "code");
@@ -442,7 +442,7 @@ describe("a member's own posts", () => {
 		expect(settled).toBe(false);
 
 		const wake = await f.runtime.post(f.coordinator, "A progress note from the coordinator");
-		expect(wake.receipts).toEqual([{ name: "alice", to: "Member-alice", outcome: "woken" }]);
+		expect(wake.receipts).toEqual([{ name: "alice", to: "Member-alice", outcome: "woken", wakeMode: "any" }]);
 		const result = await waiting;
 		expect(result.messages.map(post => [post.seq, post.agent])).toEqual([
 			[1, "alice"],
@@ -465,7 +465,7 @@ describe("a member's own posts", () => {
 
 		// A post of its own while the wait is open, as a parallel tool call of the same member would make.
 		const own = await f.runtime.post(f.actor("alice"), "A note while I wait");
-		expect(own.receipts).toEqual([{ name: "bob", to: "Member-bob", outcome: "woken" }]);
+		expect(own.receipts).toEqual([{ name: "bob", to: "Member-bob", outcome: "woken", wakeMode: "any" }]);
 		expect(settled).toBe(false);
 		expect(f.runtime.waiters().map(waiter => waiter.name)).toEqual(["alice"]);
 		expect(f.runtime.snapshot(id).members.find(member => member.name === "alice")).toMatchObject({
