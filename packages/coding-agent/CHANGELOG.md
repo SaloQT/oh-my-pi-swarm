@@ -21,6 +21,7 @@
 ### Fixed
 
 - A swarm member's brief, and `@names` quoted in backticks or a code block, no longer wake the members they mention.
+- On Windows, `omp update` no longer fails at random on its last check with `EBUSY: resource busy or locked, rm '…omp-daemon-smoke-…'`.
 - On Windows, a swarm keeps its members, model picks and worktrees when the same session or folder path is spelled in another case, instead of refusing them as belonging to another conversation or swarm.
 - On Windows, a background fork auto-update no longer opens an empty console window while it installs.
 - `powershell -NoProfile -Command '…'`, `powershell -File script.ps1` and `powershell -EncodedCommand …` now run inside the bash tool instead of failing with `unknown flag`, and the PowerShell tool's help names the PowerShell version that actually runs.

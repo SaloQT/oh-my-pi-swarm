@@ -20,6 +20,7 @@ import {
 	isPidAlive,
 	logger,
 	postmortem,
+	removeWithRetries,
 	toError,
 	withTimeout,
 } from "@oh-my-pi/pi-utils";
@@ -1333,7 +1334,8 @@ export async function isolateDaemonForSmokeTest(): Promise<() => Promise<void>> 
 			else process.env[DAEMON_DIR_ENV] = previousDir;
 			if (previousTcp !== undefined) process.env[DAEMON_TCP_ENV] = previousTcp;
 		}
-		await fs.rm(root, { recursive: true, force: true });
+		// The dir is the daemon's cwd, which Windows can hold for a moment after the process reads as gone.
+		await removeWithRetries(root);
 	};
 }
 
